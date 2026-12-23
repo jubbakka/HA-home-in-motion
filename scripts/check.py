@@ -1,7 +1,8 @@
-"""Quick checks that need nothing but Python: JSON, syntax, translations, version."""
+"""Quick checks that need nothing but Python: JSON, syntax, translations, version, release notes."""
 import ast
 import json
 import pathlib
+import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -36,6 +37,12 @@ if not errors:
     # A tag given as argument (v1.2.3) must match the version Home Assistant will show.
     if len(sys.argv) > 1 and sys.argv[1] != f"v{version}":
         errors.append(f"tag {sys.argv[1]} but manifest.json says {version}")
+    # The release page shows this section, in both languages.
+    sections = re.split(r"^## ", (ROOT / "CHANGELOG.md").read_text("utf-8"), flags=re.M)[1:]
+    notes = {title.strip(): body for title, _, body in (s.partition("\n") for s in sections)}
+    french, _, english = notes.get(version, "").partition("**English**")
+    if not french.strip() or not english.strip():
+        errors.append(f"CHANGELOG.md: write the notes of {version}, in French then under **English**")
     print("version", version)
 
 for error in errors:
