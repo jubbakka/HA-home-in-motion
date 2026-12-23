@@ -6,6 +6,8 @@ const TILE = [168, 96, 72], FASCIA = [236, 232, 224], WALL = [226, 222, 214], BR
 const PANEL = { w: 1050, h: 1720, gap: 45, peak: 425 };
 const col = (c, m) => `rgb(${c.map((n) => Math.round(clamp(n * m, 0, 255))).join()})`;
 
+export const TILES = "#a86048";
+
 /** Shape of the roof over the rooms of the highest floor; null when there is nothing to cover. */
 export function roofOf(def, rooms) {
   const b = bounds(rooms.filter((r) => !r.outdoor).flatMap((r) => r.poly));
@@ -14,11 +16,13 @@ export function roofOf(def, rooms) {
   const mid = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2], L = (alongX ? b.x1 - b.x0 : b.y1 - b.y0) / 2, W = (alongX ? b.y1 - b.y0 : b.x1 - b.x0) / 2;
   const u = alongX ? [1, 0] : [0, 1], v = alongX ? [0, 1] : [1, 0], top = W * Math.tan(tilt) + 60;
   const at = (a, c) => [mid[0] + u[0] * a + v[0] * c, mid[1] + u[1] * a + v[1] * c], sn = Math.sin(tilt), cs = Math.cos(tilt);
+  // Panels never stick out: their number and their place are held within the slope.
+  const len = (W + over) / cs, PW = PANEL.w + PANEL.gap, PH = PANEL.h + PANEL.gap, maxC = Math.max(1, Math.floor((2 * (L + over) - 200) / PW)), maxR = Math.max(1, Math.floor((len - 250) / PH));
   const arrays = (def.solar || []).map((s) => {
-    const cols = clamp(Math.round(s.cols || 6), 1, 40), rows = clamp(Math.round(s.rows || 2), 1, 10);
-    return { ...s, side: s.side === -1 ? -1 : 1, cols, rows, a0: (s.at || 0) - (cols * (PANEL.w + PANEL.gap) - PANEL.gap) / 2, d0: s.from ?? 420, peak: s.peak || cols * rows * PANEL.peak };
+    const cols = clamp(Math.round(s.cols || 6), 1, maxC), rows = clamp(Math.round(s.rows || 2), 1, maxR), w = cols * PW - PANEL.gap, h = rows * PH - PANEL.gap, room = Math.max(0, L + over - 100 - w / 2);
+    return { ...s, side: s.side === -1 ? -1 : 1, cols, rows, a0: clamp(s.at || 0, -room, room) - w / 2, d0: clamp(s.from ?? (len - h) / 2, 120, Math.max(120, len - h - 120)), peak: s.peak || cols * rows * PANEL.peak };
   });
-  return { def, L, W, u, v, top, over, sn, cs, tilt, at, arrays, len: (W + over) / cs, rgb: def.rgb || TILE };
+  return { def, L, W, u, v, alongX, top, over, sn, cs, tilt, at, arrays, maxC, maxR, len, rgb: def.rgb || TILE };
 }
 
 /** ctx: g, P(x, y, z), view, sp, cp, sun [x, y, z] towards the sun, bright, amb, T, k, snow, power(array) 0..1 */
@@ -77,9 +81,9 @@ export function drawRoof(R, X) {
 
   const chimney = () => {
     const q = R.def.chimney; if (!q) return;
-    const s = q.side === 1 ? 1 : -1, h = top + 650, z = (c) => top - (Math.abs(c) / cs) * sn, r = 330, c0 = s * 800;
+    const s = q.side === 1 ? 1 : -1, x0 = clamp(q.at, -L + 450, L - 450), h = top + 650, z = (c) => top - (Math.abs(c) / cs) * sn, r = 330, c0 = s * 800;
     const block = (e, zb, zt, c) => {
-      const Q = [[q.at - r * 1.2 - e, c0 - r - e], [q.at + r * 1.2 + e, c0 - r - e], [q.at + r * 1.2 + e, c0 + r + e], [q.at - r * 1.2 - e, c0 + r + e]];
+      const Q = [[x0 - r * 1.2 - e, c0 - r - e], [x0 + r * 1.2 + e, c0 - r - e], [x0 + r * 1.2 + e, c0 + r + e], [x0 - r * 1.2 - e, c0 + r + e]];
       const side = (i, j, f) => { const l = zb ?? 0; face([pt(...Q[i], zb == null ? z(Q[i][1]) - 20 : l), pt(...Q[j], zb == null ? z(Q[j][1]) - 20 : l), pt(...Q[j], zt), pt(...Q[i], zt)], col(c, f)); };
       if (vv > 0) side(2, 3, amb * 0.95); else side(0, 1, amb * 0.95);
       if (vu > 0) side(1, 2, amb * 0.78); else side(3, 0, amb * 0.78);

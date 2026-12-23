@@ -94,20 +94,20 @@ export class Scene {
 
   setPlan(plan) { this.plan = plan; this.levelIx = clamp(this.levelIx, 0, Math.max(0, (plan.levels || []).length - 1)); this._build(); }
   /** Show one floor, every floor with "all", or the closed house with "house". */
-  setLevel(i) { const was = this.stacked; if (i === "house" && !this.canShut) i = "all"; this.shut = i === "house"; this.stack = i === "all" || this.shut; if (!this.stack) this.levelIx = i; this.focus = null; this.trails = {}; if (was !== this.stacked && this.pitch < 1.4) this.yaw = null; this._build(); }
+  setLevel(i) { const was = this.stacked; if (i === "house" && !this.canShut) i = "all"; this.shut = i === "house"; this.stack = i === "all" || this.shut; if (!this.stack) this.levelIx = i; this.focus = null; this.trails = {}; if (was !== this.stacked && this.pitch < 1.4) this.yaw = null; const p = this.pitch; this._same = was && this.stacked; this._build(); this._move = this._same && this.pitch !== p ? [p, this.pitch] : null; this._same = false; if (this._move) this.pitch = p; }
   /** Stacked floors read better from lower; an angle chosen by hand is kept. */
-  _tilt() { const t = !this.stacked ? 0.92 : this.shut ? 0.5 : this.el.clientWidth < 600 ? 0.8 : 0.62; if (this.pitch === this.tilt) this.pitch = t; this.tilt = t; }
+  _tilt() { const t = !this.stacked ? (!this.onLevel && this.plan.levels[this.levelIx]?.rooms?.some((r) => r.tall) ? 0.62 : 0.92) : this.shut ? 0.5 : this.el.clientWidth < 600 ? 0.8 : 0.62; if (this.pitch === this.tilt) this.pitch = t; this.tilt = t; }
   /** Floors with something on them, from the lowest to the highest. */
   get storeys() { return (this.plan?.levels || []).filter((l) => l.rooms?.length); }
   /** The editor works on one floor at a time. */
-  get stacked() { return this.stack && !this.onLevel && (this.storeys.length > 1 || this.canShut); }
+  get stacked() { return this.stack && (!this.onLevel || this.shut) && (this.storeys.length > 1 || this.canShut); }
   /** A house with a roof can be looked at from outside, closed. */
   get canShut() { return !!this.plan?.roof && this.storeys.length > 0; }
   /** Index in the plan of the floor being looked at. */
   get levelNow() { const r = this.focus && this.m?.rooms.find((q) => q.id === this.focus); return r ? r.fl.ix : this.levelIx; }
 
   _build() {
-    this._tilt(); this.H = this.plan.wall || 1050; this.e.clear(); this.lay.textContent = "";
+    this._tilt(); this.H = this.plan.wall || 1050; if (!this._same) { this.e.clear(); this._move = null; } this.lay.textContent = "";
     const none = { rooms: [], openings: [], items: [] }, show = this.stacked ? this.storeys : [this.plan.levels[this.levelIx] || none];
     this.floors = show.map((l, i) => this._floorOf(l, i));
     const F = this.floors, all = (k) => F.flatMap((f) => f.m[k]), bx = F.map((f) => f.m.box);
@@ -280,9 +280,9 @@ export class Scene {
     if (ppl.length) { const at = ppl.filter((p) => S(p).state === "home").map((p) => S(p).attributes.friendly_name || p); H.unshift(["mdi:account", at.length ? (at.length > 1 ? at.slice(0, -1).join(", ") + ` ${tr("and")} ` : "") + at[at.length - 1] : tr("nobody"), ""]); }
     if (this.plan.roof) {
       const kw = (v) => (v >= 1000 ? `${(v / 1000).toFixed(1).replace(".", isFr() ? "," : ".")} kW` : `${Math.round(v)} W`), arr = this.plan.roof.solar || [];
-      const W = arr.reduce((a, q) => a + this._watts(q), 0), day = arr.map((q) => q.today).find((q) => S(q));
+      const W = arr.filter((q, i) => arr.findIndex((p) => p.power === q.power) === i).reduce((a, q) => a + this._watts(q), 0), days = [...new Set(arr.map((q) => q.today))].filter((q) => this.num(q) != null), day = days.reduce((a, q) => a + this.num(q) * (/^wh$/i.test(S(q).attributes.unit_of_measurement || "") ? 0.001 : 1), 0);
       if (arr.some((q) => S(q.power))) H.unshift(["mdi:solar-power-variant", `${tr("solar")} · ${kw(W)}`, W > 50 ? "y" : "", arr[0].power]);
-      if (this.roof) { const e = this.roof.elb; e.textContent = tr("solar"); el("", e, "b").textContent = kw(W); if (day) el("", e, "span").textContent = `${fmt(day, 1)} kWh ${tr("today")}`; e.style.display = arr.length ? "" : "none"; e.onclick = () => arr[0]?.power && this._info(arr[0].power); }
+      if (this.roof) { const e = this.roof.elb; e.textContent = tr("solar"); el("", e, "b").textContent = kw(W); if (days.length) el("", e, "span").textContent = `${day.toFixed(1).replace(".", isFr() ? "," : ".")} kWh ${tr("today")}`; e.style.display = arr.length ? "" : "none"; e.onclick = () => arr[0]?.power && this._info(arr[0].power); }
     }
     const w = S(this.plan.weather), sk = w && SKY[w.state];
     if (sk) { const ws = w.attributes.wind_speed; H.unshift([`mdi:${sk[2]}`, sk[isFr() ? 0 : 1] + (ws >= 20 ? ` · ${tr("wind")} ${Math.round(ws)} ${w.attributes.wind_speed_unit || "km/h"}` : ""), "", this.plan.weather]); }
@@ -333,7 +333,7 @@ export class Scene {
   _controls() {
     const add = (icon, key, fn) => { const b = el("", this.ct, "button"); b.title = tr(key); b.setAttribute("aria-label", tr(key)); const i = el("", b, "ha-icon"); i.setAttribute("icon", icon); b.onclick = () => fn(b, i); return b; };
     add("mdi:rotate-3d-variant", "spin", (b) => { this.spin = !this.spin; b.className = this.spin ? "on" : ""; this.kick(); });
-    add("mdi:floor-plan", "top", (b) => { const t = this.pitch > 1.4; this.pitch = t ? this.tilt : 1.57; this.yaw = t ? null : 0; b.className = t ? "" : "on"; this.kick(); });
+    add("mdi:floor-plan", "top", (b) => { const t = this.pitch > 1.4; this._move = null; this.pitch = t ? this.tilt : 1.57; this.yaw = t ? null : 0; b.className = t ? "" : "on"; this.kick(); });
     add("mdi:thermometer", "heat", (b, i) => { this.heat = !this.heat ? "t" : this.heat === "t" ? "h" : null; b.className = this.heat ? "on" : ""; i.setAttribute("icon", this.heat === "h" ? "mdi:water-percent" : "mdi:thermometer"); this.update(); });
     add("mdi:eye-outline", "icons", (b) => { this.all = !this.all; b.className = this.all ? "on" : ""; this.update(); });
     const p = add(this.still ? "mdi:play" : "mdi:pause", "pause", (b, i) => { this.still = !this.still; b.className = this.still ? "on" : ""; i.setAttribute("icon", this.still ? "mdi:play" : "mdi:pause"); this.el.classList.toggle("still", this.still); this.kick(); });
@@ -362,7 +362,7 @@ export class Scene {
       if (mv > 6) clearTimeout(this._hold);
       if (pt.size === 1 && down?.grab) { if (mv > 6) { const a = this.unP(...down.at), b = this.unP(...at(e)); if (!down.on) { down.on = 1; this.edit.grab(); } this.edit.move(b[0] - a[0], b[1] - a[1]); } return; }
       if (pt.size === 2) { const a = [...pt.values()], d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); if (pd) this.zoom = clamp((this.zoom * d) / pd, 0.5, 5); pd = d; }
-      else if (mv > 6) { this.yaw += dx * 0.007; this.pitch = clamp(this.pitch + dy * 0.005, 0.4, 1.57); } else return;
+      else if (mv > 6) { this._move = null; this.yaw += dx * 0.007; this.pitch = clamp(this.pitch + dy * 0.005, 0.4, 1.57); } else return;
       this.kick();
     };
     this._up = (e) => { clearTimeout(this._hold); if (!pt.delete(e.pointerId)) return; pd = 0; const d = down; down = null; if (!d || !this.edit) return; if (d.on) this.edit.drop(); else if (e.type === "pointerup" && mv <= 6) tapped = d; };
@@ -435,23 +435,29 @@ export class Scene {
     if (cv.width !== Math.round(w * dp) || cv.height !== Math.round(h * dp)) { cv.width = Math.round(w * dp); cv.height = Math.round(h * dp); }
     this.busy = false;
     const foc = M.rooms.find((r) => r.id === this.focus), b = foc ? foc.b : M.box;
-    if (this.yaw == null && this.roof && this.plan.roof.yaw != null) this.yaw = this.plan.roof.yaw;
+    if (this.yaw == null && this.roof) {
+      // Start on the side of the panels.
+      const q = this.roof.arrays[0], n = this.roof.v; this.yaw = this.plan.roof.yaw ?? (q ? [-0.62, 0.62, Math.PI - 0.62, Math.PI + 0.62].find((a) => (n[1] * Math.cos(a) - n[0] * Math.sin(a)) * q.side > 0.5) : null) ?? null;
+    }
+    if (this.yaw == null && FL[0].vaults.length && this.plan.roof?.yaw != null) this.yaw = this.plan.roof.yaw;
     if (this.yaw == null) { const bw = M.box.x1 - M.box.x0, bh = M.box.y1 - M.box.y0; const turn = w < 600 ? [0.16, -1.41] : N > 1 ? [0.6, -0.95] : [0.35, -1.2];
       // Stacked floors need height: keep the angle that shows them larger.
       const fit = (a) => { const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)), q = (s * bw + c * bh) * Math.sin(this.pitch); return Math.min(w / (c * bw + s * bh), (h - 90) / (N * (q + 1500 * Math.cos(this.pitch)))); };
       this.yaw = N > 1 ? (fit(turn[0]) >= fit(turn[1]) ? turn[0] : turn[1]) : bw > bh === w > h ? turn[0] : turn[1]; }
+    // The view tips over while the house opens or closes.
+    const cl = this.ease("cl", this.shut ? 1 : 0, 1500), M2 = this._move; if (M2) { this.pitch = lerp(M2[0], M2[1], this.shut ? cl : 1 - cl); if (cl === (this.shut ? 1 : 0)) { this.pitch = M2[1]; this._move = null; } }
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), sp = Math.sin(this.pitch), cp = Math.cos(this.pitch);
     const bw = b.x1 - b.x0 + 500, bh = b.y1 - b.y0 + 500, ew = Math.abs(c) * bw + Math.abs(s) * bh, eh = (Math.abs(s) * bw + Math.abs(c) * bh) * sp + (H + 450) * cp + this._extra(foc) * cp;
     // Floors are pulled apart on the screen, so that none hides the one below, from any angle.
     const X = this.roof ? FL[N - 1].m.box : M.box, deep = (Math.abs(s) * (X.x1 - X.x0) + Math.abs(c) * (X.y1 - X.y0)) * sp;
     const gap = N > 1 ? (deep + (H + 450) * cp) * (0.72 + 0.36 * sp ** 4) : 0;
     // Closing the house: floors come together, walls grow to their full height, the roof lands on top.
-    const cl = this.ease("cl", this.shut ? 1 : 0, 1500), R = this.roof, wallH = lerp(H, FULL, cl), place = (q) => { const o = FL.map((f) => f.i * lerp(gap, (FULL + SLAB) * cp, q)), last = o[N - 1]; o.roof = last + lerp(R ? (H + 450) * cp + 0.5 * deep : 0, FULL * cp, q); o.top = R ? o.roof + (R.top + 500) * cp - (H + 450) * cp : last; return o; };
-    const off = place(cl), goal = place(this.shut ? 1 : 0);
+    const R = this.roof, wallH = lerp(H, FULL, cl), place = (q) => { const o = FL.map((f) => f.i * lerp(gap, (FULL + SLAB) * cp, q)), last = o[N - 1]; o.roof = last + lerp(R ? (H + 450) * cp + 0.5 * deep : 0, FULL * cp, q); o.top = R ? o.roof + (R.top + 500) * cp - (H + 450) * cp : last; return o; };
+    const off = place(cl), goal = M2 ? off : place(this.shut ? 1 : 0);
     this.lay.style.opacity = 1 - cl; this.lay.style.visibility = cl > 0.98 ? "hidden" : "";
     // On a phone, the room sheet must not hide the room it describes.
-    const low = this.small && foc ? this.sh.offsetHeight + 12 : 0, k0 = Math.min((w * 0.94) / ew, (h - 90 - (this.pad || 0) - low) / (eh + (foc ? 0 : goal.top))) * (foc ? 0.72 : 1);
-    const ox = this.ease("ox", (b.x0 + b.x1) / 2, 600), oy = this.ease("oy", (b.y0 + b.y1) / 2, 600), k = this.ease("k", k0, 600) * this.zoom;
+    const low = this.small && foc ? this.sh.offsetHeight + 12 : 0, k0 = Math.min((w * 0.94) / ew, (h - 90 - (this.pad || 0) - low) / (eh + (foc ? 0 : goal.top))) * (foc ? (foc.tall ? 0.95 : 0.72) : 1);
+    const ox = this.ease("ox", (b.x0 + b.x1) / 2, 600), oy = this.ease("oy", (b.y0 + b.y1) / 2, 600), k = (M2 ? k0 : this.ease("k", k0, 600)) * this.zoom; if (M2) this.e.set("k", { v: k0, to: k0 });
     const cx = w / 2, cy = h / 2 + 20 + (this.pad || 0) / 2 - this.ease("low", low / 2, 600), view = [-s, c], right = [c, s];
     // Looking at a room lifts the floors above it out of the way.
     if (foc) this._fi = foc.fl.i; const mid = lerp(off.top / 2, off[Math.min(this._fi || 0, N - 1)], this.ease("mid", foc ? 1 : 0, 600));
@@ -481,9 +487,9 @@ export class Scene {
 
   /** The roof, its panels and the current that comes down to the battery. */
   _roof(R, { w, h, T, dp, c, s, sp, cx, cy, ox, oy, k, view, sd, bright, el0, amb, cl }, { dy, cp, day, cond, foc }) {
-    const g = this.g, up = this.ease("upr", foc ? 1 : 0, 600), Y = cy + dy - up * h * 1.6; R.elb.style.display = up > 0.5 || this.heat ? "none" : ""; if (up === 1) return;
+    const g = this.g, up = this.ease("upr", foc ? 1 : 0, 600), Y = cy + dy - up * h * 1.6; R.elb.style.display = up > 0.5 || this.heat || !R.arrays.length ? "none" : ""; if (up === 1) return;
     const P = (x, y, z) => { const X = x - ox, y0 = y - oy; return [cx + (X * c + y0 * s) * k, Y + ((y0 * c - X * s) * sp - z * cp) * k]; }, er = (Math.max(0, el0) * Math.PI) / 180;
-    const power = (q) => this.ease(`pv${R.arrays.indexOf(q)}`, clamp(this._watts(q) / q.peak, 0, 1), 1200);
+    const power = (q) => this.ease(`pv${R.arrays.indexOf(q)}`, clamp(this._watts(q) / R.arrays.reduce((a, p) => a + (p.power === q.power ? p.peak : 0), 0), 0, 1), 1200);
     g.setTransform(dp, 0, 0, dp, 0, 0); g.save();
     const F = this.floors[0], bat = this.plan.levels[0] === F.level && F.items.find((o) => o.type === "battery" && o.shown), q0 = R.arrays[0];
     const cur = () => {

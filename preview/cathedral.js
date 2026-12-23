@@ -3,7 +3,7 @@ import { houseHass } from "./house.js";
 export { houseHass };
 const R = (id, name, x, y, w, h, o = {}) => ({ id, name, poly: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]], ...o });
 let n = 0;
-const I = (type, x, y, o = {}) => ({ id: `c_${type}_${n++}`, type, x, y, ...o }), out = { outdoor: true };
+const I = (type, x, y, o = {}) => ({ id: `c_${type}_${n++}`, type, x, y, ...o }), out = { outdoor: true, fence: false };
 
 export const housePlan = () => ({
   version: 1, name: "Maison au salon cathédrale", north: 0, weather: "weather.home", people: ["person.lea", "person.tom"],
