@@ -1,0 +1,67 @@
+# Notes de version / Release notes
+
+## 0.5.0
+
+- Ta maison peut avoir un toit. La vue « Maison » la montre fermée, et le toit s'efface quand tu regardes l'intérieur.
+- Tu peux poser des panneaux solaires dessus et les relier à tes capteurs pour voir leur production.
+- La pente, le débord, la couleur et la cheminée se règlent dans « Toit et panneaux solaires ».
+- Nouvel objet : la batterie de maison, avec sa charge et sa puissance.
+
+**English**
+
+- Your home can have a roof. The "House" view shows it closed, and the roof fades away when you look inside.
+- You can put solar panels on it and link them to your sensors to see what they produce.
+- The slope, overhang, colour and chimney are set under "Roof and solar panels".
+- New object: the home battery, with its charge and power.
+
+## 0.4.0
+
+- Ton plan peut avoir plusieurs étages. La vue 3D les empile, ou en montre un seul quand tu touches son nom.
+- Pour dessiner un nouvel étage, tu peux reprendre les pièces de celui d'à côté ou tracer par-dessus.
+- Il y a quatre escaliers : droit, quart tournant, demi-tour et colimaçon. L'ouverture dans l'étage du dessus se fait toute seule.
+- La carte du tableau de bord peut n'afficher qu'un étage, avec l'option `level`.
+
+**English**
+
+- Your plan can have several floors. The 3D view stacks them, or shows a single one when you tap its name.
+- To draw a new floor, you can copy the rooms of the one next to it or trace over them.
+- There are four staircases: straight, quarter turn, half turn and spiral. The opening in the floor above is made for you.
+- The dashboard card can show just one floor, with the `level` option.
+
+## 0.3.0
+
+- Les suspensions se règlent en long ou en rond. Tu choisis le nombre de suspentes par luminaire, le nombre de luminaires et l'abat-jour : cône, globe, dôme ou tube.
+- Leur couleur se change aussi.
+
+**English**
+
+- Pendants can hang in a line or in a circle. You choose the number of lamps per fixture, the number of fixtures and the shade: cone, globe, dome or tube.
+- Their colour can be changed too.
+
+## 0.2.0
+
+- Les objets se modifient directement dans la vue 3D : appui long dessus (clic droit sur ordinateur), puis glisse pour les déplacer. Ça marche aussi depuis la carte du tableau de bord. Réservé aux administrateurs.
+- Le type d'un objet déjà posé peut être changé.
+- Une suspension ou une barre de spots peut avoir plusieurs lampes.
+
+**English**
+
+- Objects can be edited right in the 3D view: long-press one (right-click on a computer), then drag it to move it. This also works from the dashboard card. Administrators only.
+- You can change the type of an object that's already placed.
+- A pendant or a spotlight bar can have several lamps.
+
+## 0.1.1
+
+- Sur téléphone, le logement est mieux cadré et le panneau d'une pièce ne la cache plus.
+
+**English**
+
+- On a phone, the home fits the screen better and a room's panel no longer hides the room.
+
+## 0.1.0
+
+- Première version : le logement en 3D, animé par les appareils, avec l'éditeur de plan et la carte pour les tableaux de bord.
+
+**English**
+
+- First version: your home in 3D, moving with your devices, with the plan editor and the dashboard card.
