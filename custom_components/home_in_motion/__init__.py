@@ -20,6 +20,7 @@ from .const import (
     STORAGE_PLAN,
     STORAGE_VERSION,
 )
+from .sky import Sky
 
 STATIC_KEY = f"{DOMAIN}_static"
 
@@ -38,6 +39,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "images": images,
         "plan": await plans.async_load(),
         "image_data": await images.async_load() or {},
+        "sky": Sky(hass),
     }
 
     if not hass.data.get(STATIC_KEY):

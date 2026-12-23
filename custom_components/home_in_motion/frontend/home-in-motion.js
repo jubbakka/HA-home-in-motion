@@ -4,6 +4,7 @@ import { Editor, cleanPlan, robotMaps } from "./editor.js";
 import { demoPlan, demoHass } from "./demo.js";
 import { uid } from "./geometry.js";
 import { setLang, tr } from "./i18n.js";
+import { forgetSky } from "./sky.js";
 
 const mk = (tag, cls, parent, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (parent) parent.append(e); return e; };
 const icon = (n, parent) => { const i = mk("ha-icon", "", parent); i.setAttribute("icon", n); return i; };
@@ -17,7 +18,7 @@ const store = {
     if (this.conn !== hass.connection) { this.conn = hass.connection; this.plan = undefined; hass.connection.subscribeMessage(() => this.fetch(hass), { type: "home_in_motion/subscribe" }).catch(() => {}); this.job = this.fetch(hass); }
     return this.job;
   },
-  async fetch(hass) { const r = await hass.connection.sendMessagePromise({ type: "home_in_motion/get" }); this.plan = r.plan; this.subs.forEach((f) => f()); return this.plan; },
+  async fetch(hass) { const r = await hass.connection.sendMessagePromise({ type: "home_in_motion/get" }); this.plan = r.plan; forgetSky(); this.subs.forEach((f) => f()); return this.plan; },
 };
 
 const PANEL = `
@@ -74,7 +75,7 @@ class HomeInMotionPanel extends HTMLElement {
     for (const l of plan.levels) if (l.bg && !this.images[l.id]) this._hass.connection.sendMessagePromise({ type: "home_in_motion/image/get", level: l.id }).then((q) => { if (q.image) { this.images[l.id] = q.image; ed.fit(); } }).catch(() => {});
     if (tool) ed.setTool(tool); return ed;
   }
-  async _save() { try { const plan = cleanPlan(this.work); await this._hass.connection.sendMessagePromise({ type: "home_in_motion/save", plan }); store.plan = plan; this.dirty = false; this._show(); store.subs.forEach((f) => f !== this._up && f()); } catch (e) { this.ed.toast(tr("saveFail") + (e.message || e.code || e)); } }
+  async _save() { try { const plan = cleanPlan(this.work); await this._hass.connection.sendMessagePromise({ type: "home_in_motion/save", plan }); store.plan = plan; forgetSky(); this.dirty = false; this._show(); store.subs.forEach((f) => f !== this._up && f()); } catch (e) { this.ed.toast(tr("saveFail") + (e.message || e.code || e)); } }
 }
 
 class HomeInMotionCard extends HTMLElement {

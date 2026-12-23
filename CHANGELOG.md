@@ -1,5 +1,15 @@
 # Notes de version / Release notes
 
+## 0.7.0
+
+- La météo annonce « couvert » alors qu'il fait soleil ? Coche « Corriger les nuages par satellite » dans Réglages : la vue suit alors la lumière mesurée au-dessus de chez toi, avec 20 à 30 minutes de retard.
+- Ce réglage est éteint au départ. Il envoie ta position, arrondie à 1 km environ, à Open-Meteo.
+
+**English**
+
+- Does the forecast say "cloudy" while the sun is out? Tick "Correct the clouds by satellite" in Settings: the view then follows the light measured above your home, 20 to 30 minutes late.
+- This setting is off by default. It sends your position, rounded to about 1 km, to Open-Meteo.
+
 ## 0.6.1
 
 - Sur la carte du tableau de bord, les noms des étages ne passent plus sous les autres boutons.

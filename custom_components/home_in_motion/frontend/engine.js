@@ -3,6 +3,7 @@ import { compile, frame, paintOrder, labelPoint, project, clamp, lerp, dist, bou
 import { CATALOG, STAIR_RISE, stairSteps, isActive, phaseOf, minutesOf } from "./items.js";
 import { tr, nm, isFr } from "./i18n.js";
 import { roofOf, drawRoof, drawFlow } from "./roof.js";
+import { correct, realSky } from "./sky.js";
 
 const WALL = [226, 222, 214], RAIL = [120, 135, 150], THICK = 130, SLAB = 240, FULL = 2500, LINTEL = 2150;
 const FLOORS = { wood: "#b98d5e", tiles: "#8ea6b8", carpet: "#b9b2a6", concrete: "#a7a9ab", grass: "#7f9f6a", deck: "#8d7a62" };
@@ -92,6 +93,9 @@ export class Scene {
   // ------------------------------------------------------------------ data
   S = (id) => (id ? this.hass?.states[id] : undefined);
   on(id) { return this.S(id)?.state === "on"; }
+  /** The weather to draw: the forecast, corrected by the satellite if the plan asks for it. */
+  cond() { const s = this.S(this.plan.weather)?.state; return s && this.plan.satellite ? correct(s, realSky(this.hass, this.onSky)) : s; }
+  onSky = () => { if (!this.dead && this.m) this.update(); };
   num(id) { const v = parseFloat(this.S(id)?.state); return isNaN(v) ? null : v; }
 
   setPlan(plan) { this.plan = plan; this.levelIx = clamp(this.levelIx, 0, Math.max(0, (plan.levels || []).length - 1)); this._build(); }
@@ -286,7 +290,7 @@ export class Scene {
       if (arr.some((q) => S(q.power))) H.unshift(["mdi:solar-power-variant", `${tr("solar")} · ${kw(W)}`, W > 50 ? "y" : "", arr[0].power]);
       if (this.roof) { const e = this.roof.elb; e.textContent = tr("solar"); el("", e, "b").textContent = kw(W); if (days.length) el("", e, "span").textContent = `${day.toFixed(1).replace(".", isFr() ? "," : ".")} kWh ${tr("today")}`; e.style.display = arr.length ? "" : "none"; e.onclick = () => arr[0]?.power && this._info(arr[0].power); }
     }
-    const w = S(this.plan.weather), sk = w && SKY[w.state];
+    const w = S(this.plan.weather), sk = w && SKY[this.cond()];
     if (sk) { const ws = w.attributes.wind_speed; H.unshift([`mdi:${sk[2]}`, sk[isFr() ? 0 : 1] + (ws >= 20 ? ` · ${tr("wind")} ${Math.round(ws)} ${w.attributes.wind_speed_unit || "km/h"}` : ""), "", this.plan.weather]); }
     this.hud.textContent = "";
     for (const [ic, t, c, id] of H) { const b = el(c, this.hud, "button"); el("", b, "ha-icon").setAttribute("icon", ic); b.append(t); b.onclick = () => id && this._info(id); if (!id) b.style.cursor = "default"; }
@@ -479,7 +483,7 @@ export class Scene {
     this.P = FL[0].P; this.unP = FL[0].unP;
 
     // Sky and sun
-    const sun = S("sun.sun")?.attributes || {}, el0 = sun.elevation ?? 25, cond = S(this.plan.weather)?.state, W = SKY[cond], grey = W ? W[3] : 0, day = clamp((el0 + 6) / 16, 0, 1);
+    const sun = S("sun.sun")?.attributes || {}, el0 = sun.elevation ?? 25, cond = this.cond(), W = SKY[cond], grey = W ? W[3] : 0, day = clamp((el0 + 6) / 16, 0, 1);
     const mix = (a, e, q) => `rgb(${a.map((v, i) => { const n = v + (e[i] - v) * day, y = lerp(q[0], q[1], day); return Math.round(n + (y - n) * grey * 0.6); }).join()})`;
     this.el.style.background = `linear-gradient(${mix([20, 28, 56], [122, 164, 205], [34, 150])},${mix([58, 62, 98], [214, 222, 224], [62, 205])})`;
     this._sky(day, cond);

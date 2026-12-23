@@ -63,6 +63,7 @@ type: custom:home-in-motion-card
 
 - Seuls les administrateurs modifient le plan, tout le monde peut le voir.
 - « Exporter le plan » crée un fichier de sauvegarde. Il contient les noms de tes appareils : évite de le publier.
+- Si la prévision se trompe sur les nuages, coche **Corriger les nuages par satellite** dans Réglages. Ton Home Assistant demande alors à [Open-Meteo](https://open-meteo.com) la lumière mesurée au-dessus de chez toi, en lui envoyant ta position arrondie à 1 km environ. C'est éteint au départ, et c'est gratuit pour un usage non commercial.
 - Un appareil sur prise connectée peut s'animer à partir de sa puissance.
 - Supprimer l'intégration efface le plan.
 
@@ -88,6 +89,8 @@ You draw the plan with a mouse or a finger, no YAML needed. It's stored in your 
 **Several floors:** add them in Settings, above or below. The next floor shows as dashes to trace over, and a staircase opens its own stairwell in the floor above. For a cathedral living room, tick *Cathedral ceiling* on the room, then draw a room above it and tick *Open to the floor below*. In 3D, *All* stacks every floor; tap a room to get closer, or a floor's name to see it alone.
 
 **Dashboard card:** `type: custom:home-in-motion-card`, with optional `level` (one floor, by name or number, 0 being the lowest; every floor by default) and `height`.
+
+If the forecast gets the clouds wrong, tick *Correct the clouds by satellite* in Settings. Your Home Assistant then asks [Open-Meteo](https://open-meteo.com) (free for non-commercial use) for the light measured above your home, sending your position rounded to about 1 km. It's off by default.
 
 Only administrators can edit. Exported plans contain your entity names, so think twice before publishing one.
 

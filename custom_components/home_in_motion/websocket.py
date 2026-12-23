@@ -31,7 +31,14 @@ IMAGE_PREFIXES = (
 @callback
 def async_register(hass: HomeAssistant) -> None:
     """Register the commands."""
-    for command in (ws_get, ws_save, ws_image_get, ws_image_save, ws_subscribe):
+    for command in (
+        ws_get,
+        ws_save,
+        ws_image_get,
+        ws_image_save,
+        ws_sky,
+        ws_subscribe,
+    ):
         websocket_api.async_register_command(hass, command)
 
 
@@ -130,6 +137,22 @@ async def ws_image_save(
         data["image_data"][msg["level"]] = image
     await data["images"].async_save(data["image_data"])
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({vol.Required("type"): "home_in_motion/sky"})
+@websocket_api.async_response
+async def ws_sky(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+) -> None:
+    """Return how clear the sky is, when the saved plan asks for it."""
+    if (data := _data(hass, connection, msg)) is None:
+        return
+    # Nothing leaves the house until an administrator has turned this on.
+    wanted = (data["plan"] or {}).get("satellite") is True
+    clear = await data["sky"].async_clearness() if wanted else None
+    connection.send_result(msg["id"], {"clear": clear})
 
 
 @websocket_api.websocket_command({vol.Required("type"): "home_in_motion/subscribe"})
