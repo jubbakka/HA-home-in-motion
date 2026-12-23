@@ -116,7 +116,7 @@ export class Scene {
     }
     this.lamps = [];
     this.items = M.items.filter((i) => CATALOG[i.type]).map((it) => {
-      const def = CATALOG[it.type], o = { ...it, w: it.w || def.s[0], d: it.d || def.s[1], rgb: hex(it.color) }, F = frame(o);
+      const def = CATALOG[it.type], [sw, sd] = def.size ? def.size(it) : def.s, o = { ...it, w: it.w || sw, d: it.d || sd, rgb: hex(it.color) }, F = frame(o);
       o.def = def; o.F = F; o.grp = M.groupOf(o.room); o.foot = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => F((a * o.w) / 2, (b * o.d) / 2));
       if (it.entity || it.asleep || it.power) { o.eic = el("o ic", this.lay, "button"); const ic = el("", o.eic, "ha-icon"); ic.setAttribute("icon", it.icon || def.i); o.eic.onclick = (e) => (this.edit ? e.detail || this.edit.tap(null, o.id) : this._tap(o)); }
       if (def.lamp) this.lamps.push(o);

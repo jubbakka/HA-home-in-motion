@@ -79,7 +79,7 @@ function cat(x, ctx, z, color = [70, 64, 72]) {
   x.fillStyle = `rgba(190,255,150,${ctx.on})`;
   if (Math.sin(ctx.t * 0.9) > -0.93) for (const s of [-1, 1]) { x.beginPath(); x.arc(p[0] + s * r * 0.4, p[1] - r * 0.05, r * 0.15, 0, TAU); x.fill(); }
 }
-const bulbs = (x, ctx, z, r, col = [255, 236, 190], u = 0) => { if (ctx.on > 0.02) { blob(x, ctx, u, 0, z, r * 2.6, ctx.col || col, 0.55 * ctx.on); blob(x, ctx, u, 0, z, r * 0.9, [255, 255, 245], 0.95 * ctx.on); } };
+const bulbs = (x, ctx, z, r, col = [255, 236, 190], u = 0, v = 0) => { if (ctx.on > 0.02) { blob(x, ctx, u, v, z, r * 2.6, ctx.col || col, 0.55 * ctx.on); blob(x, ctx, u, v, z, r * 0.9, [255, 255, 245], 0.95 * ctx.on); } };
 const glassTop = (c, on) => (on > 0.02 && c ? c : [240, 238, 230]);
 
 // ---------------------------------------------------------------- shapes
@@ -109,12 +109,41 @@ const doorLines = (h) => (x, ctx) => {
   for (let i = 0; i < n; i++) { const u = -o.w / 2 + (i + 0.5) * s, a = ctx.pt(u, o.d / 2 + 2, h * 0.4), b = ctx.pt(u, o.d / 2 + 2, h * 0.6); x.beginPath(); x.moveTo(...a); x.lineTo(...b); x.stroke(); }
 };
 
+const N = (fr, en) => ({ fr, en });
 const E = (k, dom, dc) => ({ k, dom, dc });
+/** Pendant fixtures: `rep` fixtures of `n` lamps, hung in a line under a bar or in a circle under a round plate. */
+export const PENDANT = { layouts: { line: N("En long", "In a line"), round: N("En rond", "In a circle") }, shades: { cone: N("Cône", "Cone"), globe: N("Globe", "Globe"), dome: N("Dôme", "Dome"), tube: N("Tube", "Tube") } };
+export function pendantSize(o) {
+  const n = clampN(o.n || 1), rep = clampN(o.rep || 1), one = n === 1 ? 420 : o.layout === "round" ? 680 + Math.max(0, n - 4) * 90 : (n - 1) * 420 + 300;
+  return [rep > 1 ? one + (rep - 1) * Math.max(1200, one + 250) : one, n > 1 && o.layout === "round" ? one : n > 1 ? 300 : 420];
+}
+export function pendantLamps(o) {
+  const n = clampN(o.n || 1), rep = clampN(o.rep || 1), round = o.layout === "round" && n > 1, plain = pendantSize({ ...o, rep: 1 })[0];
+  const gw = rep > 1 ? Math.min(round ? o.d : plain, (o.w / rep) * 0.92) : round ? Math.min(o.w, o.d) : o.w, groups = [], lamps = [];
+  const R = round ? gw / 2 / (1 + 0.8 * Math.sin(Math.PI / n)) : 0, r = n === 1 ? Math.min(190, gw / 2) : round ? Math.min(150, gw / 2 - R) : Math.min(150, (gw / n) * 0.42);
+  for (let g = 0; g < rep; g++) {
+    const c = rep > 1 ? (g / (rep - 1) - 0.5) * (o.w - gw) : 0; groups.push({ u: c, w: gw, R });
+    for (let i = 0; i < n; i++) { const a = (i / n) * 6.2832 + 0.5; lamps.push(round ? { u: c + Math.cos(a) * R, v: Math.sin(a) * R, r, dz: ((i % 3) - 1) * 90 } : { u: c + (n > 1 ? (i / (n - 1) - 0.5) * (gw - 2 * r) : 0), v: 0, r, dz: 0 }); }
+  }
+  return { groups, lamps, round, n };
+}
+const shadeParts = (k, { u, v, r, dz }, c) => {
+  const z = 1130 + dz, L = (a, b, z0, z1) => C(u, v, a * r, z + z0 * r, z + z1 * r, c, { r2: b * r });
+  if (k === "globe") return [L(0.5, 0.92, 0, 0.32), L(0.92, 1, 0.32, 0.8), L(1, 0.85, 0.8, 1.3), L(0.85, 0.3, 1.3, 1.75)];
+  if (k === "dome") return [L(1, 0.94, 0, 0.3), L(0.94, 0.68, 0.3, 0.65), L(0.68, 0.15, 0.65, 0.95)];
+  if (k === "tube") return [L(0.5, 0.5, 0, 2.2)];
+  return [L(1, 0.32, 0, 0.9)];
+};
+const hoop = (u, R, z, n = 14) => Array.from({ length: n }, (_, i) => { const p = (a, q) => [u + Math.cos((a / n) * 6.2832) * q, Math.sin((a / n) * 6.2832) * q]; return { q: [p(i, R - 32), p(i, R + 32), p(i + 1, R + 32), p(i + 1, R - 32)], z0: z, z1: z + 35, c: DARK }; });
+const pendantParts = (o) => {
+  const { groups, lamps, round, n } = pendantLamps(o), c = glassTop(o.lit, o.on), top = { globe: 1.75, dome: 0.95, tube: 2.2 }[o.shade] || 0.9, Z = 1640;
+  return [...lamps.flatMap((l) => [...shadeParts(o.shade, l, o.on > 0.02 || !o.rgb ? c : o.rgb), C(l.u, l.v, 11, 1130 + l.dz + top * l.r, Z, DARK, { n: 4 })]),
+    ...groups.flatMap((g) => (round ? hoop(g.u, g.R, Z) : n > 1 ? B(g.u - g.w / 2 + 40, -32, g.u + g.w / 2 - 40, 32, Z, Z + 35, DARK) : C(g.u, 0, 55, Z, Z + 35, DARK)))];
+};
 /** Position along the width of each lamp of a row. */
 export const lampRow = (o, def) => { const n = clampN(o.n || def); return Array.from({ length: n }, (_, i) => (n > 1 ? (i / (n - 1) - 0.5) * Math.max(0, o.w - 380) : 0)); };
 const clampN = (n) => Math.max(1, Math.min(12, Math.round(n)));
 const LIGHTS = ["light", "switch", "input_boolean"];
-const N = (fr, en) => ({ fr, en });
 
 /**
  * g: group, i: icon, s: default size [w, d], dom: domains of the main entity,
@@ -124,7 +153,7 @@ const N = (fr, en) => ({ fr, en });
 export const CATALOG = {
   // Lights
   ceiling: { g: "light", i: "mdi:ceiling-light", s: [420, 420], n: N("Plafonnier", "Ceiling light"), dom: LIGHTS, lamp: 3400, z: 1250, fx: (x, c) => bulbs(x, c, 1250, 110) },
-  pendant: { g: "light", i: "mdi:ceiling-light-multiple", s: [420, 420], n: N("Suspension", "Pendant"), dom: LIGHTS, lamp: 3000, z: 1250, row: 1, parts: (o) => lampRow(o, 1).flatMap((u) => [C(u, 0, 190, 1130, 1290, glassTop(o.lit, o.on), { r2: 60 }), C(u, 0, 12, 1290, 1560, DARK, { n: 4 })]), fx: (x, c) => { for (const u of lampRow(c.item, 1)) bulbs(x, c, 1160, 120, undefined, u); } },
+  pendant: { g: "light", i: "mdi:ceiling-light-multiple", s: [420, 420], n: N("Suspension", "Pendant"), dom: LIGHTS, lamp: 3000, z: 1960, row: 1, size: pendantSize, parts: pendantParts, fx: (x, c) => { for (const l of pendantLamps(c.item).lamps) bulbs(x, c, 1130 + l.dz + l.r * (c.item.shade === "globe" ? 0.85 : 0.15), l.r * 0.65, undefined, l.u, l.v); } },
   spots: { g: "light", i: "mdi:track-light", s: [1600, 120], n: N("Spots", "Spotlights"), dom: LIGHTS, lamp: 2900, z: 1200, row: 4, fx: (x, c) => { if (c.on > 0.02) for (const u of lampRow(c.item, 4)) blob(x, c, u, 0, 1200, 150, c.col || [255, 236, 190], 0.9 * c.on); } },
   floor_lamp: { g: "light", i: "mdi:floor-lamp", s: [360, 360], n: N("Lampadaire", "Floor lamp"), dom: LIGHTS, lamp: 2300, z: 1420, parts: (o) => [C(0, 0, 140, 0, 30, DARK), C(0, 0, 18, 30, 1080, DARK, { n: 6 }), C(0, 0, 190, 1080, 1340, glassTop(o.lit, o.on), { r2: 120 })], fx: (x, c) => bulbs(x, c, 1200, 150) },
   table_lamp: { g: "light", i: "mdi:lamp", s: [280, 280], n: N("Lampe de table", "Table lamp"), dom: LIGHTS, lamp: 1800, z: 1080, parts: (o) => [C(0, 0, 70, 560, 760, POT), C(0, 0, 150, 760, 940, glassTop(o.lit, o.on), { r2: 95 })], fx: (x, c) => bulbs(x, c, 850, 120) },

@@ -1,6 +1,6 @@
 // Plan editor: rooms, openings and objects on a zoomable drawing board.
 import { compile, wallLines, nearestWall, project, frame, dist, clamp, uid, bounds, inside, area, centroid } from "./geometry.js";
-import { lampRow, CATALOG, GROUPS, guessType } from "./items.js";
+import { PENDANT, pendantLamps, CATALOG, GROUPS, guessType } from "./items.js";
 import { Scene } from "./engine.js";
 import { tr, nm } from "./i18n.js";
 
@@ -173,12 +173,12 @@ export class Editor {
     return s;
   }
   _itemSvg(i, px, on, acc, ink, ghost) {
-    const def = CATALOG[i.type]; if (!def) return ""; const w = i.w || def.s[0], d = i.d || def.s[1], lit = def.g === "light" || def.g === "sensor", round = lit || ["table_round", "speaker", "humidifier", "plant", "vacuum", "purifier", "fan"].includes(i.type), c = lit ? "#ffc24d" : i.color || (def.g === "furniture" || def.g === "kitchen" || def.g === "bath" ? "#ffffff" : "#aebfe6"), sw = `stroke="${on ? acc : "#4a5162"}" stroke-width="${(on ? 2.5 : 1.3) * px}"`;
-    const body = i.type === "pendant" ? lampRow({ ...i, w }, 1).map((u) => `<circle cx="${u}" r="190" fill="${c}" fill-opacity=".9" ${sw}/>`).join("") : round ? `<ellipse rx="${w / 2}" ry="${d / 2}" fill="${c}" fill-opacity=".9" ${sw}/>` : `<rect x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="${Math.min(60, d * 0.15)}" fill="${c}" fill-opacity=".9" ${sw}/><path d="M${-w / 2},${-d / 2}h${w}" stroke="${on ? acc : "#4a5162"}" stroke-width="${3 * px}"/>`;
+    const def = CATALOG[i.type]; if (!def) return ""; const [w, d] = this._dims(i), lit = def.g === "light" || def.g === "sensor", round = lit || ["table_round", "speaker", "humidifier", "plant", "vacuum", "purifier", "fan"].includes(i.type), c = lit ? "#ffc24d" : i.color || (def.g === "furniture" || def.g === "kitchen" || def.g === "bath" ? "#ffffff" : "#aebfe6"), sw = `stroke="${on ? acc : "#4a5162"}" stroke-width="${(on ? 2.5 : 1.3) * px}"`;
+    const body = i.type === "pendant" ? pendantLamps({ ...i, w, d }).lamps.map((l) => `<circle cx="${l.u}" cy="${l.v}" r="${l.r}" fill="${c}" fill-opacity=".9" ${sw}/>`).join("") : round ? `<ellipse rx="${w / 2}" ry="${d / 2}" fill="${c}" fill-opacity=".9" ${sw}/>` : `<rect x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="${Math.min(60, d * 0.15)}" fill="${c}" fill-opacity=".9" ${sw}/><path d="M${-w / 2},${-d / 2}h${w}" stroke="${on ? acc : "#4a5162"}" stroke-width="${3 * px}"/>`;
     const show = Math.max(w, d) / px > 58 || on, linked = i.entity || i.asleep;
     return `<g transform="translate(${i.x} ${i.y}) rotate(${i.rot || 0})">${body}${i.type === "camera" ? `<path d="M0,0L-420,620H420Z" fill="#7aa7ff" fill-opacity=".35"/>` : ""}${linked ? `<circle cx="${w / 2}" cy="${-d / 2}" r="${5 * px}" fill="#2ebd6b" stroke="#fff" stroke-width="${1.5 * px}"/>` : ""}</g>${show && !ghost ? `<text x="${i.x}" y="${i.y + 4 * px}" font-size="${11 * px}" text-anchor="middle" fill="#20242e" stroke="#fff" stroke-width="${2.5 * px}" stroke-opacity=".8" paint-order="stroke">${esc(i.name || nm(def.n))}</text>` : ""}`;
   }
-  _dims(i) { const s = CATALOG[i.type].s; return [i.w || s[0], i.d || s[1]]; }
+  _dims(i) { const c = CATALOG[i.type], s = c.size ? c.size(i) : c.s; return [i.w || s[0], i.d || s[1]]; }
   _handles(i) { const [w, d] = this._dims(i), F = frame(i), out = 30 / this.v.s; return { c: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => F((a * w) / 2, (b * d) / 2)), t: F(0, d / 2), r: F(0, d / 2 + out) }; }
 
   // ------------------------------------------------------------ interaction
@@ -353,18 +353,18 @@ export class Editor {
     if (def.dom.length || def.any) this.pick(tr("entity"), i.entity, def.any ? null : def.dom, null, (v) => (i.entity = v));
     for (const x of def.x || []) this.pick(tr(`x_${x.k}`), i[x.k], x.dom, x.dc, (v) => (i[x.k] = v)); if (i.power) this.text(tr("threshold"), i.threshold ?? 8, (v) => (i.threshold = v), { type: "number" });
     if (i.type === "vacuum" && i.map) { const p = this.robotPos(i.map); if (!this.level.robot || !p) mk("p", "mu", this.in, p ? tr("livePos") : tr("noPos")); if (p) this.button(tr("calib"), () => { this.cal = { id: i.map, pts: [] }; const s = this.sel; this.setTool("calib"); this.sel = s; this.help(tr("calib1")); }, this.level.robot ? "" : "p", "mdi:crosshairs-gps"); }
-    this.choice(tr("type"), i.type, Object.entries(CATALOG).filter(([, c]) => c.g === def.g).map(([k, c]) => [k, nm(c.n)]).sort((a, b) => a[1].localeCompare(b[1])), (v) => { const n = def.row && CATALOG[v].row ? i.n || def.row : 0; i.type = v; for (const k of ["w", "d", "h", "n", "flip"]) delete i[k]; if (n) this._lamps(i, v === "pendant" ? Math.min(n, 3) : n); });
-    if (def.row) this.text(tr("lampCount"), i.n || def.row, (v) => this._lamps(i, clamp(Math.round(v), 1, 12)), { type: "number", keep: false });
+    this.choice(tr("type"), i.type, Object.entries(CATALOG).filter(([, c]) => c.g === def.g).map(([k, c]) => [k, nm(c.n)]).sort((a, b) => a[1].localeCompare(b[1])), (v) => { const n = def.row && CATALOG[v].row ? i.n || def.row : 0; i.type = v; for (const k of ["w", "d", "h", "n", "rep", "layout", "shade", "flip"]) delete i[k]; if (n) i.n = v === "pendant" ? Math.min(n, 3) : n; });
+    const set = (k) => (v) => { i[k] = typeof v === "number" ? clamp(Math.round(v), 1, 12) : v; if (def.size) delete i.w, delete i.d; }, opts = (o) => Object.entries(o).map(([k, n]) => [k, nm(n)]);
+    if (def.size) { const t = mk("div", "two", this.in); this.choice(tr("layout"), i.layout || "line", opts(PENDANT.layouts), set("layout"), t); this.choice(tr("shade"), i.shade || "cone", opts(PENDANT.shades), (v) => (i.shade = v), t); this.text(tr("lampEach"), i.n || 1, set("n"), { type: "number", keep: false, parent: t }); this.text(tr("fixtures"), i.rep || 1, set("rep"), { type: "number", keep: false, parent: t }); }
+    else if (def.row) this.text(tr("lampCount"), i.n || def.row, set("n"), { type: "number", keep: false });
     this.text(tr("name"), i.name, (v) => (i.name = v || undefined), { ph: nm(def.n) });
     const t = mk("div", "two", this.in); this.text(tr("width"), Math.round(w / 10), (v) => (i.w = clamp(v * 10, 50, 20000)), { type: "number", parent: t }); this.text(tr("depth"), Math.round(d / 10), (v) => (i.d = clamp(v * 10, 30, 20000)), { type: "number", parent: t }); this.text(tr("rotation"), i.rot || 0, (v) => (i.rot = ((v % 360) + 360) % 360), { type: "number", parent: t }); this.text(tr("height"), i.h ? Math.round(i.h / 10) : "", (v) => (i.h = v ? clamp(v * 10, 10, 3000) : undefined), { type: "number", empty: 1, parent: t });
-    if (["furniture", "kitchen", "bath", "machine"].includes(def.g)) { const f = this.field(tr("color")), c = mk("input", "", f); c.type = "color"; c.value = i.color || "#c4baaa"; c.onchange = () => this.edit(() => (i.color = c.value)); if (i.color) { const b = mk("button", "", f, ` ${tr("reset")}`); b.style.cssText = "margin-left:12px;text-decoration:underline"; b.onclick = (e) => { e.preventDefault(); this.edit(() => delete i.color); }; } }
+    if (["furniture", "kitchen", "bath", "machine"].includes(def.g) || def.size) { const f = this.field(tr("color")), c = mk("input", "", f); c.type = "color"; c.value = i.color || "#c4baaa"; c.onchange = () => this.edit(() => (i.color = c.value)); if (i.color) { const b = mk("button", "", f, ` ${tr("reset")}`); b.style.cssText = "margin-left:12px;text-decoration:underline"; b.onclick = (e) => { e.preventDefault(); this.edit(() => delete i.color); }; } }
     if (i.type === "sofa_corner") this.button(tr("mirror"), () => this.edit(() => (i.flip = !i.flip)), "", "mdi:flip-horizontal");
     this.pick(tr("showIf"), i.show, ["input_boolean", "binary_sensor", "switch", "person"], null, (v) => (i.show = v)); if (i.entity && !def.lamp) this.text(tr("onStates"), i.on_states, (v) => (i.on_states = v || undefined), { ph: "running, washing" });
     this.button(tr("rotPic"), () => this.edit(() => (i.rot = ((i.rot || 0) + 90) % 360)), "", "mdi:rotate-right");
     this.button(tr("duplicate"), () => { const n = { ...i, id: uid(), x: i.x + 300, y: i.y + 300 }; this.edit(() => { this.level.items.push(n); this.sel = { kind: "item", id: n.id }; }, true); this.inspect(true); }, "", "mdi:content-copy"); this.button(tr("delete"), () => this.remove(), "d", "mdi:delete-outline");
   }
-  /** A row of n lamps, 60 cm apart. */
-  _lamps(i, n) { i.n = n; if (i.type === "pendant") i.w = n > 1 ? (n - 1) * 600 + 420 : undefined; }
   _catalog() {
     this.title(tr("object"), "mdi:sofa-outline"); const s = mk("input", "", this.field(tr("search"))); s.type = "search"; const box = mk("div", "", this.in), norm = (t) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const list = () => { box.textContent = ""; const q = norm(s.value.trim()); let any = 0; for (const g in GROUPS) { const m = Object.entries(CATALOG).filter(([, d]) => d.g === g && (!q || norm(d.n.fr + " " + d.n.en).includes(q))); if (!m.length) continue; any = 1; mk("h3", "", box, nm(GROUPS[g])); const r = mk("div", "gr", box); for (const [k, d] of m) { const b = mk("button", "", r); icon(d.i, b); mk("span", "", b, nm(d.n)); b.onclick = () => { this.setTool("place"); this.ghost = { id: "g", type: k, x: this.v.x - 9999, y: this.v.y - 9999 }; this.help(tr("helpPlace") + nm(d.n)); }; } } if (!any) mk("p", "mu", box, tr("noResult")); }; s.oninput = list; list();
