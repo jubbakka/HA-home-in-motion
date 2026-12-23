@@ -1,5 +1,19 @@
 # Notes de version / Release notes
 
+## 0.4.0
+
+- Ton plan peut avoir plusieurs étages. La vue 3D les empile, ou en montre un seul quand tu touches son nom.
+- Pour dessiner un nouvel étage, tu peux reprendre les pièces de celui d'à côté ou tracer par-dessus.
+- Il y a quatre escaliers : droit, quart tournant, demi-tour et colimaçon. L'ouverture dans l'étage du dessus se fait toute seule.
+- La carte du tableau de bord peut n'afficher qu'un étage, avec l'option `level`.
+
+**English**
+
+- Your plan can have several floors. The 3D view stacks them, or shows a single one when you tap its name.
+- To draw a new floor, you can copy the rooms of the one next to it or trace over them.
+- There are four staircases: straight, quarter turn, half turn and spiral. The opening in the floor above is made for you.
+- The dashboard card can show just one floor, with the `level` option.
+
 ## 0.3.0
 
 - Les suspensions se règlent en long ou en rond. Tu choisis le nombre de suspentes par luminaire, le nombre de luminaires et l'abat-jour : cône, globe, dôme ou tube.

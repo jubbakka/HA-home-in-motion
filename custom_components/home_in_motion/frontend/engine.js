@@ -1,9 +1,9 @@
 // The living model: draws a compiled plan on a canvas and keeps it moving.
-import { compile, frame, paintOrder, labelPoint, clamp, lerp, dist, bounds, inside } from "./geometry.js";
-import { CATALOG, isActive, phaseOf, minutesOf } from "./items.js";
+import { compile, frame, paintOrder, labelPoint, project, clamp, lerp, dist, bounds, inside } from "./geometry.js";
+import { CATALOG, STAIR_RISE, stairSteps, isActive, phaseOf, minutesOf } from "./items.js";
 import { tr, nm, isFr } from "./i18n.js";
 
-const WALL = [226, 222, 214], RAIL = [120, 135, 150], THICK = 130;
+const WALL = [226, 222, 214], RAIL = [120, 135, 150], THICK = 130, SLAB = 240;
 const FLOORS = { wood: "#b98d5e", tiles: "#8ea6b8", carpet: "#b9b2a6", concrete: "#a7a9ab", grass: "#7f9f6a", deck: "#8d7a62" };
 const SCALE = {
   t: [[16, 43, 108, 255], [19, 53, 195, 232], [21, 79, 207, 122], [22.5, 243, 200, 59], [24, 245, 138, 52], [26, 229, 56, 46]],
@@ -36,8 +36,8 @@ const CSS = `
 .mq .ct{position:absolute;right:14px;bottom:18px;display:flex;flex-direction:column;gap:8px}
 .mq .ct button{width:44px;height:44px;border-radius:14px;padding:0;background:rgba(12,18,32,.78);display:grid;place-items:center}
 .mq .ct .on{background:#5b8cff}
-.mq.small .lv{top:58px}.mq .lv{position:absolute;right:14px;top:14px;display:flex;flex-direction:column-reverse;gap:6px}
-.mq .lv button{background:rgba(12,18,32,.72);border-radius:12px;padding:8px 12px;font-size:13px}.mq .lv .on{background:#5b8cff}
+.mq .lv{position:absolute;right:14px;top:14px;display:flex;flex-direction:column-reverse;gap:6px}
+.mq .lv button{background:rgba(12,18,32,.72);border-radius:12px;padding:8px 12px;font-size:13px}.mq .lv .on{background:#5b8cff}.mq.small .lv{top:58px;gap:5px;align-items:flex-end}.mq.small .lv button{padding:7px 10px;font-size:12px}
 .mq .sh{position:absolute;left:14px;bottom:18px;max-width:min(430px,calc(100% - 88px));max-height:55%;overflow:auto;box-sizing:border-box;background:rgba(12,18,32,.9);border-radius:20px;padding:14px;display:none;touch-action:pan-y}
 .mq .sh h3{margin:0 0 10px;font-size:17px;font-weight:600}.mq .sh div{display:flex;flex-wrap:wrap;gap:8px}
 .mq .sh button{background:rgba(255,255,255,.1);border-radius:12px;padding:10px 12px;font-size:13px;min-height:42px}.mq .sh button.on{background:#ffcf70;color:#3a2500}
@@ -78,7 +78,7 @@ export class Scene {
     root.append(style, this.el);
     this.sunEl = el("sn", this.el); this.wx = el("wx", this.el); this.cv = el("", this.el, "canvas"); this.g = this.cv.getContext("2d");
     this.lay = el("", this.el); this.hud = el("hud", this.el); this.lvEl = el("lv", this.el); this.ct = el("ct", this.el); this.sh = el("sh", this.el); this.lg = el("lg", this.el);
-    Object.assign(this, { yaw: null, pitch: 0.92, zoom: 1, focus: null, heat: null, spin: false, all: false, still: matchMedia("(prefers-reduced-motion:reduce)").matches, e: new Map(), trail: [], levelIx: 0, edit: null, sel: null, selRoom: null, onHold: null, onLevel: null });
+    Object.assign(this, { yaw: null, pitch: 0.92, tilt: 0.92, zoom: 1, focus: null, heat: null, spin: false, all: false, still: matchMedia("(prefers-reduced-motion:reduce)").matches, e: new Map(), trails: {}, levelIx: 0, stack: true, floors: [], edit: null, sel: null, selRoom: null, onHold: null, onLevel: null });
     this._controls(); this._pointer();
     this.ro = new ResizeObserver(() => this.kick()); this.ro.observe(this.el);
     this.io = new IntersectionObserver((r) => { this.seen = r[r.length - 1].isIntersecting; if (this.seen) this.kick(); }); this.io.observe(this.el);
@@ -92,40 +92,73 @@ export class Scene {
   num(id) { const v = parseFloat(this.S(id)?.state); return isNaN(v) ? null : v; }
 
   setPlan(plan) { this.plan = plan; this.levelIx = clamp(this.levelIx, 0, Math.max(0, (plan.levels || []).length - 1)); this._build(); }
-  setLevel(i) { this.levelIx = i; this.focus = null; this.trail = []; this._build(); }
+  /** Show one floor, or every floor with "all". */
+  setLevel(i) { const was = this.stacked; this.stack = i === "all"; if (!this.stack) this.levelIx = i; this.focus = null; this.trails = {}; if (was !== this.stacked && this.pitch < 1.4) this.yaw = null; this._build(); }
+  /** Stacked floors read better from lower; an angle chosen by hand is kept. */
+  _tilt() { const t = !this.stacked ? 0.92 : this.el.clientWidth < 600 ? 0.8 : 0.62; if (this.pitch === this.tilt) this.pitch = t; this.tilt = t; }
+  /** Floors with something on them, from the lowest to the highest. */
+  get storeys() { return (this.plan?.levels || []).filter((l) => l.rooms?.length); }
+  /** The editor works on one floor at a time. */
+  get stacked() { return this.stack && !this.onLevel && this.storeys.length > 1; }
+  /** Index in the plan of the floor being looked at. */
+  get levelNow() { const r = this.focus && this.m?.rooms.find((q) => q.id === this.focus); return r ? r.fl.ix : this.levelIx; }
 
   _build() {
-    this.level = this.plan.levels[this.levelIx] || { rooms: [], openings: [], items: [] };
-    const M = (this.m = compile(this.level)), H = (this.H = this.plan.wall || 1050);
-    this.e.clear(); this.lay.textContent = "";
+    this._tilt(); this.H = this.plan.wall || 1050; this.e.clear(); this.lay.textContent = "";
+    const none = { rooms: [], openings: [], items: [] }, show = this.stacked ? this.storeys : [this.plan.levels[this.levelIx] || none];
+    this.floors = show.map((l, i) => this._floorOf(l, i));
+    const F = this.floors, all = (k) => F.flatMap((f) => f.m[k]), bx = F.map((f) => f.m.box);
+    this.m = F.length > 1 ? { rooms: all("rooms"), openings: all("openings"), box: bounds(bx.flatMap((b) => [[b.x0, b.y0], [b.x1, b.y1]])) } : F[0].m;
+    this.items = F.flatMap((f) => f.items);
+    const L = this.plan.levels, add = (t, on, fn) => { const b = el(on ? "on" : "", this.lvEl, "button"); b.textContent = t; b.onclick = fn; };
+    this.lvEl.textContent = "";
+    if (L.length > 1) L.forEach((l, i) => add(l.name, !this.stacked && i === this.levelIx, () => (this.onLevel ? this.onLevel(i) : this.setLevel(i))));
+    if (!this.onLevel && this.storeys.length > 1) add(tr("allLevels"), this.stacked, () => this.setLevel("all"));
+    if (this.hass) this.update(true);
+  }
+
+  /** One floor, ready to draw; `i` is its place in the stack. */
+  _floorOf(level, i) {
+    const M = compile(level), H = this.H, ix = this.plan.levels.indexOf(level), f = { level, i, ix, m: M, wallPrims: [], lamps: [], holes: [], order: null };
     // Walls are cut in short pieces so that the light can vary along them.
-    this.wallPrims = [];
     const piece = (a, b, u, t, z0, z1, c) => {
       const L = dist(a, b), n = Math.max(1, Math.round(L / 900));
       for (let i = 0; i < n; i++) {
         const s = (L * i) / n - (i ? 0 : t / 2 - 1), e = (L * (i + 1)) / n + (i === n - 1 ? t / 2 - 1 : 0), w = [-u[1] * t / 2, u[0] * t / 2];
         const P = [a[0] + u[0] * s, a[1] + u[1] * s], Q = [a[0] + u[0] * e, a[1] + u[1] * e];
-        this.wallPrims.push({ p: [[P[0] - w[0], P[1] - w[1]], [Q[0] - w[0], Q[1] - w[1]], [Q[0] + w[0], Q[1] + w[1]], [P[0] + w[0], P[1] + w[1]]], z0, z1, c, wall: 1, at: [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2] });
+        f.wallPrims.push({ p: [[P[0] - w[0], P[1] - w[1]], [Q[0] - w[0], Q[1] - w[1]], [Q[0] + w[0], Q[1] + w[1]], [P[0] + w[0], P[1] + w[1]]], z0, z1, c, wall: 1, at: [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2] });
       }
     };
     for (const w of M.walls) piece(w.a, w.b, w.u, w.rail ? 50 : THICK, 0, w.rail ? Math.min(650, H) : H, w.rail ? RAIL : WALL);
     for (const o of M.openings) if (o.type === "window" || o.type === "french") piece(o.a, o.b, o.u, THICK - 4, 0, o.type === "french" ? 60 : Math.min(380, H), WALL);
+    // Stairs of the floor below come out through a hole, with a railing where there is no wall.
+    for (const s of this.plan.levels[ix - 1]?.items || []) {
+      if (s.type !== "stairs" || s.up === false || !M.roomAt([s.x, s.y])) continue;
+      const at = frame(s), steps = stairSteps(s).map((p) => ({ ...p, q: p.q.map((q) => at(q[0], q[1])) })), rails = [];
+      steps.forEach((p, n) => p.q.forEach((a, j) => {
+        const b = p.q[(j + 1) % 4], l = dist(a, b), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; if (j === p.out || l < 100) return;
+        const c = labelPoint(p.q), u = [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; let nn = [-u[1], u[0]]; if ((m[0] - c[0]) * nn[0] + (m[1] - c[1]) * nn[1] < 0) nn = [-nn[0], -nn[1]];
+        const o = [m[0] + nn[0] * 40, m[1] + nn[1] * 40]; if (steps.some((q, k) => k !== n && inside(o, q.q)) || M.lines.some((w) => project(m, w.a, w.b).d < 200)) return;
+        rails.push(Math.abs(u[0]) > Math.abs(u[1]) ? (u[0] > 0 ? [a, b] : [b, a]) : u[1] > 0 ? [a, b] : [b, a]);
+      }));
+      // Steps in a row share one rail.
+      for (let k = 0; k < rails.length; k++) for (let n = 0; n < rails.length; n++) { const [a, b] = rails[k], [c, d] = rails[n]; if (k !== n && dist(b, c) < 2 && project(b, a, d).d < 2) { rails[k] = [a, d]; rails.splice(n, 1); k = -1; break; } }
+      for (const [a, b] of rails) { const l = dist(a, b); piece(a, b, [(b[0] - a[0]) / l, (b[1] - a[1]) / l], 40, 0, Math.min(600, H), RAIL); }
+      f.holes.push({ id: s.id, steps });
+    }
     for (const r of M.rooms) {
+      r.fl = f;
       r.at = r.label || labelPoint(r.poly); r.grp = M.groupOf(r); r.b = bounds(r.poly);
       r.elb = el("o lb", this.lay, "button"); r.elb.onclick = () => { if (this.edit) return this.edit.room(r.id); this.focus = this.focus === r.id ? null : r.id; this.update(); };
     }
-    this.lamps = [];
-    this.items = M.items.filter((i) => CATALOG[i.type]).map((it) => {
+    f.items = M.items.filter((i) => CATALOG[i.type]).map((it) => {
       const def = CATALOG[it.type], [sw, sd] = def.size ? def.size(it) : def.s, o = { ...it, w: it.w || sw, d: it.d || sd, rgb: hex(it.color) }, F = frame(o);
-      o.def = def; o.F = F; o.grp = M.groupOf(o.room); o.foot = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => F((a * o.w) / 2, (b * o.d) / 2));
+      o.fl = f; o.def = def; o.F = F; o.grp = M.groupOf(o.room); o.foot = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => F((a * o.w) / 2, (b * o.d) / 2));
       if (it.entity || it.asleep || it.power) { o.eic = el("o ic", this.lay, "button"); const ic = el("", o.eic, "ha-icon"); ic.setAttribute("icon", it.icon || def.i); o.eic.onclick = (e) => (this.edit ? e.detail || this.edit.tap(null, o.id) : this._tap(o)); }
-      if (def.lamp) this.lamps.push(o);
+      if (def.lamp) f.lamps.push(o);
       return o;
     });
-    this.lvEl.textContent = "";
-    if (this.plan.levels.length > 1) this.plan.levels.forEach((l, i) => { const b = el(i === this.levelIx ? "on" : "", this.lvEl, "button"); b.textContent = l.name; b.onclick = () => (this.onLevel ? this.onLevel(i) : this.setLevel(i)); });
-    this._order = null;
-    if (this.hass) this.update(true);
+    return f;
   }
 
   setHass(hass) { this.hass = hass; if (this.m) this.update(); }
@@ -177,7 +210,7 @@ export class Scene {
       else if (o.def.hud && o.done) H.push([o.icon || o.def.i, `${o.name || nm(o.def.n)} : ${tr("done")}`, "y", o.entity]);
       if (o.eic) {
         const lamp = !!o.def.lamp, small = this.el.clientWidth < 600, near = this.focus && o.room?.id === this.focus;
-        const vis = o.shown && !this.heat && (this.edit || this.all || near || o.active || (lamp && !small));
+        const vis = o.shown && !this.heat && (this.edit || this.all || near || o.active || (lamp && !small && !this.stacked));
         o.eic.style.display = vis ? "" : "none"; o.eic.className = `o ic${o.active ? (o.def.alarm ? " al" : " on") : ""}${lamp ? " lamp" : ""}${un ? " of" : ""}`;
         o.eic.title = o.name || st?.attributes.friendly_name || nm(o.def.n);
       }
@@ -196,7 +229,7 @@ export class Scene {
     if (sk) { const ws = w.attributes.wind_speed; H.unshift([`mdi:${sk[2]}`, sk[isFr() ? 0 : 1] + (ws >= 20 ? ` · ${tr("wind")} ${Math.round(ws)} ${w.attributes.wind_speed_unit || "km/h"}` : ""), "", this.plan.weather]); }
     this.hud.textContent = "";
     for (const [ic, t, c, id] of H) { const b = el(c, this.hud, "button"); el("", b, "ha-icon").setAttribute("icon", ic); b.append(t); b.onclick = () => id && this._info(id); if (!id) b.style.cursor = "default"; }
-    this.hud.style.right = this.plan.levels.length > 1 ? "150px" : "";
+    this.hud.style.right = this.plan.levels.length > 1 && this.el.clientWidth >= 600 ? "150px" : "";
     clearTimeout(this._fd); if (this.items.some((o) => o.type === "feeder" && o.active)) this._fd = setTimeout(() => !this.dead && this.update(), 20000);
     this.alarm = alarm; this._sheet(); this._legend(); this.kick();
   }
@@ -238,7 +271,7 @@ export class Scene {
   _controls() {
     const add = (icon, key, fn) => { const b = el("", this.ct, "button"); b.title = tr(key); b.setAttribute("aria-label", tr(key)); const i = el("", b, "ha-icon"); i.setAttribute("icon", icon); b.onclick = () => fn(b, i); return b; };
     add("mdi:rotate-3d-variant", "spin", (b) => { this.spin = !this.spin; b.className = this.spin ? "on" : ""; this.kick(); });
-    add("mdi:floor-plan", "top", (b) => { const t = this.pitch > 1.4; this.pitch = t ? 0.92 : 1.57; this.yaw = t ? null : 0; b.className = t ? "" : "on"; this.kick(); });
+    add("mdi:floor-plan", "top", (b) => { const t = this.pitch > 1.4; this.pitch = t ? this.tilt : 1.57; this.yaw = t ? null : 0; b.className = t ? "" : "on"; this.kick(); });
     add("mdi:thermometer", "heat", (b, i) => { this.heat = !this.heat ? "t" : this.heat === "t" ? "h" : null; b.className = this.heat ? "on" : ""; i.setAttribute("icon", this.heat === "h" ? "mdi:water-percent" : "mdi:thermometer"); this.update(); });
     add("mdi:eye-outline", "icons", (b) => { this.all = !this.all; b.className = this.all ? "on" : ""; this.update(); });
     const p = add(this.still ? "mdi:play" : "mdi:pause", "pause", (b, i) => { this.still = !this.still; b.className = this.still ? "on" : ""; i.setAttribute("icon", this.still ? "mdi:play" : "mdi:pause"); this.el.classList.toggle("still", this.still); this.kick(); });
@@ -281,14 +314,23 @@ export class Scene {
   /** Outline of an object on screen: the hull of its box. */
   _hull(o) {
     if (!o.zr) { const p = o.def.parts?.({ ...o, on: 0 }), h = o.h || 60; o.zr = p?.length ? [Math.min(...p.map((q) => q.z0)), Math.max(...p.map((q) => q.z1))] : o.def.flat || !o.def.lamp ? [0, o.def.flat ? 5 : h] : o.type === "led_strip" ? [Math.max(0, (o.h || 40) - 60), (o.h || 40) + 40] : [o.def.z - 130, o.def.z + 30]; }
-    const pts = o.foot.flatMap((q) => o.zr.map((z) => this.P(q[0], q[1], z))).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const pts = o.foot.flatMap((q) => o.zr.map((z) => o.fl.P(q[0], q[1], z))).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const half = (l) => { const h = []; for (const p of l) { while (h.length > 1 && (h[h.length - 1][0] - h[h.length - 2][0]) * (p[1] - h[h.length - 2][1]) - (h[h.length - 1][1] - h[h.length - 2][1]) * (p[0] - h[h.length - 2][0]) <= 0) h.pop(); h.push(p); } h.pop(); return h; };
     return [...half(pts), ...half(pts.slice().reverse())];
   }
   /** The object under a point of the screen; the smallest one wins, rugs come last. */
   hitItem(x, y) {
-    if (!this.P) return null; let best = null;
-    for (const o of this.items) {
+    if (!this.P) return null;
+    // From the top floor down: what a floor hides cannot be touched.
+    for (const f of [...this.floors].reverse()) {
+      if (f.gone) continue; const o = this._hitOn(f, x, y); if (o) return o;
+      if (this.floors.length > 1) { const p = f.unP(x, y); if (f.m.rooms.some((r) => inside(p, r.poly))) return null; }
+    }
+    return null;
+  }
+  _hitOn(f, x, y) {
+    let best = null;
+    for (const o of f.items) {
       if (!o.shown) continue;
       const h = this._hull(o), xs = h.map((p) => p[0]), ys = h.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), near = Math.hypot(x - (x0 + x1) / 2, y - (y0 + y1) / 2) < 14;
       if (!near && !(h.length > 2 && inside([x, y], h))) continue;
@@ -325,21 +367,32 @@ export class Scene {
 
   // ------------------------------------------------------------------- draw
   draw() {
-    const { g, cv, m: M, S, H } = this, w = this.el.clientWidth, h = this.el.clientHeight, T = this.clock || 0;
+    const { g, cv, m: M, S, H, floors: FL } = this, N = FL.length, w = this.el.clientWidth, h = this.el.clientHeight, T = this.clock || 0;
     if (!w || !h) return;
     const dp = Math.min(2, devicePixelRatio || 1);
     if (cv.width !== Math.round(w * dp) || cv.height !== Math.round(h * dp)) { cv.width = Math.round(w * dp); cv.height = Math.round(h * dp); }
     this.busy = false;
     const foc = M.rooms.find((r) => r.id === this.focus), b = foc ? foc.b : M.box;
-    if (this.yaw == null) { const bw = M.box.x1 - M.box.x0, bh = M.box.y1 - M.box.y0; this.yaw = bw > bh === w > h ? (w < 600 ? 0.16 : 0.35) : w < 600 ? -1.41 : -1.2; }
+    if (this.yaw == null) { const bw = M.box.x1 - M.box.x0, bh = M.box.y1 - M.box.y0; const turn = w < 600 ? [0.16, -1.41] : N > 1 ? [0.6, -0.95] : [0.35, -1.2];
+      // Stacked floors need height: keep the angle that shows them larger.
+      const fit = (a) => { const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)), q = (s * bw + c * bh) * Math.sin(this.pitch); return Math.min(w / (c * bw + s * bh), (h - 90) / (N * (q + 1500 * Math.cos(this.pitch)))); };
+      this.yaw = N > 1 ? (fit(turn[0]) >= fit(turn[1]) ? turn[0] : turn[1]) : bw > bh === w > h ? turn[0] : turn[1]; }
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), sp = Math.sin(this.pitch), cp = Math.cos(this.pitch);
     const bw = b.x1 - b.x0 + 500, bh = b.y1 - b.y0 + 500, ew = Math.abs(c) * bw + Math.abs(s) * bh, eh = (Math.abs(s) * bw + Math.abs(c) * bh) * sp + (H + 450) * cp;
+    // Floors are pulled apart on the screen, so that none hides the one below, from any angle.
+    const gap = N > 1 ? ((Math.abs(s) * (M.box.x1 - M.box.x0) + Math.abs(c) * (M.box.y1 - M.box.y0)) * sp + (H + 450) * cp) * (0.72 + 0.36 * sp ** 4) : 0;
     // On a phone, the room sheet must not hide the room it describes.
-    const low = this.small && foc ? this.sh.offsetHeight + 12 : 0, k0 = Math.min((w * 0.94) / ew, (h - 90 - (this.pad || 0) - low) / eh) * (foc ? 0.72 : 1);
+    const low = this.small && foc ? this.sh.offsetHeight + 12 : 0, k0 = Math.min((w * 0.94) / ew, (h - 90 - (this.pad || 0) - low) / (eh + (foc ? 0 : (N - 1) * gap))) * (foc ? 0.72 : 1);
     const ox = this.ease("ox", (b.x0 + b.x1) / 2, 600), oy = this.ease("oy", (b.y0 + b.y1) / 2, 600), k = this.ease("k", k0, 600) * this.zoom;
     const cx = w / 2, cy = h / 2 + 20 + (this.pad || 0) / 2 - this.ease("low", low / 2, 600), view = [-s, c], right = [c, s];
-    const P = (x, y, z) => { const X = x - ox, Y = y - oy; return [cx + (X * c + Y * s) * k, cy + ((Y * c - X * s) * sp - z * cp) * k]; };
-    this.P = P; this.unP = (px, py) => { const A = (px - cx) / k, B = (py - cy) / (k * sp); return [ox + A * c - B * s, oy + A * s + B * c]; };
+    // Looking at a room lifts the floors above it out of the way.
+    const mid = this.ease("mid", foc ? foc.fl.i : (N - 1) / 2, 600);
+    for (const f of FL) {
+      const up = this.ease(`up${f.i}`, foc && f.i > foc.fl.i ? 1 : 0, 600), dy = (f.dy = (mid - f.i) * gap * k - up * h * 1.6); f.gone = up === 1; f.up = up;
+      f.P = (x, y, z) => { const X = x - ox, Y = y - oy; return [cx + (X * c + Y * s) * k, cy + dy + ((Y * c - X * s) * sp - z * cp) * k]; };
+      f.unP = (px, py) => { const A = (px - cx) / k, B = (py - cy - dy) / (k * sp); return [ox + A * c - B * s, oy + A * s + B * c]; };
+    }
+    this.P = FL[0].P; this.unP = FL[0].unP;
 
     // Sky and sun
     const sun = S("sun.sun")?.attributes || {}, el0 = sun.elevation ?? 25, cond = S(this.plan.weather)?.state, W = SKY[cond], grey = W ? W[3] : 0, day = clamp((el0 + 6) / 16, 0, 1);
@@ -353,26 +406,50 @@ export class Scene {
     } else this.sunEl.style.display = "none";
 
     g.setTransform(dp, 0, 0, dp, 0, 0); g.clearRect(0, 0, w, h);
-    const amb = (0.62 + 0.26 * day) * (1 - 0.08 * grey);
-    const floor = () => g.setTransform(dp * k * c, -dp * k * s * sp, dp * k * s, dp * k * c * sp, dp * (cx - (ox * c + oy * s) * k), dp * (cy + (ox * s - oy * c) * sp * k));
+    const V = { w, h, T, dp, foc, c, s, sp, cx, cy, ox, oy, k, view, right, sd, bright, el0, amb: (0.62 + 0.26 * day) * (1 - 0.08 * grey) };
+    FL.forEach((f, i) => { this._floor(f, V); if (FL[i + 1] && !f.gone) this._shafts(f, FL[i + 1]); });
+  }
+
+  /** Dashed lines from a staircase to its hole in the floor above. */
+  _shafts(f, up) {
+    const g = this.g; if (up.up === 1) return;
+    for (const h of up.holes) {
+      const o = f.items.find((q) => q.id === h.id); if (!o?.shown) continue;
+      const a = o.foot.map((q) => f.P(q[0], q[1], STAIR_RISE)), b = o.foot.map((q) => up.P(q[0], q[1], 0)); g.save(); g.globalAlpha = (1 - up.up) * clamp((1.5 - this.pitch) * 5, 0, 1);
+      a.forEach((p, i) => { const j = (i + 1) % 4; g.beginPath(); [p, a[j], b[j], b[i]].forEach((q, n) => (n ? g.lineTo(...q) : g.moveTo(...q))); g.fillStyle = "rgba(255,255,255,.04)"; g.fill(); });
+      g.setLineDash([5, 5]); g.lineWidth = 1.5; g.strokeStyle = "rgba(255,255,255,.75)"; g.beginPath(); a.forEach((p, i) => { g.moveTo(...p); g.lineTo(...b[i]); }); g.stroke(); g.restore();
+    }
+  }
+
+  _floor(f, { w, h, T, dp, foc, c, s, sp, cx, cy, ox, oy, k, view, right, sd, bright, el0, amb }) {
+    const { g, S, H } = this, { m: M, items, P } = f;
+    const floor = () => g.setTransform(dp * k * c, -dp * k * s * sp, dp * k * s, dp * k * c * sp, dp * (cx - (ox * c + oy * s) * k), dp * (cy + f.dy + (ox * s - oy * c) * sp * k));
     const path = (p) => { p.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath(); };
     const clipTo = (fn) => { g.beginPath(); M.rooms.filter(fn).forEach((r) => path(r.poly)); g.clip(); };
     const heat = this.heat;
 
     // Eased activity of every object
-    for (const o of this.items) {
+    for (const o of items) {
       o.v1 = this.ease(`i${o.id}`, o.active ? 1 : 0, o.def.lamp ? 600 : 900);
       if (o.occupied) o.occ = this.ease(`c${o.id}`, this.on(o.occupied) ? 1 : 0, 900);
       if (o.type === "desk") o.lvl = o.level ? this.ease(`l${o.id}`, o.level, 1500) : null;
       if (o.shown && o.def.fx && !heat && (o.def.always || ((o.v1 > 0 || o.occ > 0) && (!o.def.lamp || o.effect || o.type === "tree" || o.type === "candle")))) this.busy = true;
     }
-    const lampOn = this.lamps.filter((o) => o.shown && o.v1 > 0.005 && !heat);
+    const lampOn = f.lamps.filter((o) => o.shown && o.v1 > 0.005 && !heat);
     const lum = (x, y, grp) => { let v = amb; for (const l of lampOn) { if (l.grp !== grp) continue; const d = Math.hypot(x - l.x, y - l.y) / l.def.lamp; if (d < 1) v += 0.5 * (1 - d) * l.v1 * l.bri; } for (const o of glows) if (o.grp === grp) { const d = Math.hypot(x - o.x, y - o.y) / 3600; if (d < 1) v += 0.28 * (1 - d) * o.v1; } return Math.min(1.08, v + 0.12); };
-    const glows = this.items.filter((o) => o.def.glow && o.shown && o.v1 > 0.005 && !heat);
+    const glows = items.filter((o) => o.def.glow && o.shown && o.v1 > 0.005 && !heat);
 
+    if (f.gone) return this._labels(f, foc);
     // Shadow under the building
-    floor(); g.save(); if (bright > 0) g.translate(sd[0] * 560, sd[1] * 560); else g.translate(s * 380, c * 380);
+    floor(); g.save(); if (f.i) g.globalAlpha = 0.55; if (bright > 0) g.translate(sd[0] * 560, sd[1] * 560); else g.translate(s * 380, c * 380);
     g.beginPath(); M.rooms.forEach((r) => path(this._out(r))); g.fillStyle = `rgba(0,0,0,${0.24 + 0.14 * bright})`; g.fill("nonzero"); g.restore();
+
+    // Edge of the slab, when floors are pulled apart
+    if (this.floors.length > 1) {
+      g.setTransform(dp, 0, 0, dp, 0, 0);
+      for (const r of M.rooms) { const q = this._out(r); q.forEach((a, i) => { const b = q[(i + 1) % q.length], l = dist(a, b) || 1, n = [(b[1] - a[1]) / l, (a[0] - b[0]) / l]; if (n[0] * view[0] + n[1] * view[1] <= 0) return; g.beginPath(); path([P(...a, 0), P(...b, 0), P(...b, -SLAB), P(...a, -SLAB)]); g.fillStyle = g.strokeStyle = rgb([176, 172, 166], amb * (0.9 - 0.25 * Math.abs(n[0] * right[0] + n[1] * right[1]))); g.lineWidth = 0.6; g.fill(); g.stroke(); }); }
+      floor();
+    }
 
     // Floors
     const F0 = (r) => FLOORS[r.floor] || (r.outdoor ? FLOORS.concrete : FLOORS.wood);
@@ -421,6 +498,9 @@ export class Scene {
       q.addColorStop(0, `rgba(${col.join()},${0.42 * o.v1 * f})`); q.addColorStop(0.5, `rgba(${col.join()},${0.18 * o.v1 * f})`); q.addColorStop(1, `rgba(${col.join()},0)`); g.fillStyle = q; g.beginPath(); path([o.F(-o.w / 2, 0), o.F(o.w / 2, 0), o.F(o.w / 2 + 2200, 3700), o.F(-o.w / 2 - 2200, 3700)]); g.fill(); g.restore();
     }
 
+    // Stairs coming up from the floor below, darker as they go down
+    for (const q of f.holes) { floor(); for (const p of q.steps) { g.beginPath(); path(p.q); g.fillStyle = rgb([150, 108, 70], amb * (0.12 + 0.72 * p.t * p.t)); g.fill(); g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 18; g.stroke(); } }
+
     // Flat things: rugs, camera cones, ripples
     const ctxOf = (o) => ({ item: o, t: T, on: o.v1, k, pt: (u, v, z) => { const q = o.F(u, v); return P(q[0], q[1], z); }, faces: (n) => { const a = ((o.rot || 0) * Math.PI) / 180, X = n[0] * Math.cos(a) - n[1] * Math.sin(a), Y = n[0] * Math.sin(a) + n[1] * Math.cos(a); return X * view[0] + Y * view[1] > 0.02; }, v: clamp(o.lm, 0, 1), col: o.def.lamp ? (o.effect ? null : o.lit) : null, effect: o.effect, phase: o.ph, progress: o.prog, done: o.done, occupied: o.occ || 0, heat: o.heatMode, jx: o.jx || 0, jy: o.jy || 0 });
     const flat = (o) => {
@@ -428,16 +508,16 @@ export class Scene {
       if (o.def.floor) { floor(); g.save(); if (o.type === "camera") clipTo((r) => (o.room ? r.grp === o.grp : true)); g.translate(o.x, o.y); g.rotate(((o.rot || 0) * Math.PI) / 180); if (!heat || o.type === "rug") o.def.floor(g, ctxOf(o)); if (o.type === "rug") { g.fillStyle = `rgba(8,12,34,${(1 - amb) * 0.8})`; g.fillRect(-o.w / 2, -o.d / 2, o.w, o.d); } g.restore(); }
       if (o.def.flat && o.def.fx && !heat) { g.setTransform(dp, 0, 0, dp, 0, 0); g.save(); o.def.fx(g, ctxOf(o)); g.restore(); }
     };
-    this.items.forEach((o) => { o.lm = lum(o.x, o.y, o.grp); });
-    this.items.filter((o) => o.type === "rug").forEach(flat); this.items.filter((o) => o.type !== "rug").forEach(flat);
+    items.forEach((o) => { o.lm = lum(o.x, o.y, o.grp); });
+    items.filter((o) => o.type === "rug").forEach(flat); items.filter((o) => o.type !== "rug").forEach(flat);
 
     // Robot: live position when its map gives one
-    for (const o of this.items) if (o.type === "vacuum" || o.type === "mower") this._robot(o, floor, T);
+    for (const o of items) if (o.type === "vacuum" || o.type === "mower") this._robot(o, floor, T);
     g.setTransform(dp, 0, 0, dp, 0, 0);
 
     // Upright shapes, far to near
-    const units = this.wallPrims.slice();
-    for (const o of this.items) {
+    const units = f.wallPrims.slice();
+    for (const o of items) {
       if (!o.shown || !o.def.parts) continue;
       const shake = o.def.shake && o.v1 > 0 && !heat && !this.still ? o.def.shake * (o.ph === "spin" ? 24 : 8) * o.v1 : 0; o.jx = shake * Math.sin(T * 47); o.jy = shake * Math.cos(T * 39);
       const parts = o.def.parts({ ...o, on: o.v1, level: o.lvl }), z1 = parts.reduce((a, p) => Math.max(a, p.z1), 0), z0 = parts.reduce((a, p) => Math.min(a, p.z0), 9999), T0 = (q) => o.F(q[0] + o.jx, q[1] + o.jy);
@@ -446,10 +526,10 @@ export class Scene {
     }
     for (const o of M.openings) this._openingUnits(o, units);
     // The order only depends on the angle, unless something moves.
-    const key = `${this.yaw.toFixed(2)}|${units.length}|${this.moving || this.items.some((o) => o.live) ? T : ""}`;
+    const key = `${this.yaw.toFixed(2)}|${units.length}|${this.moving || items.some((o) => o.live) ? T : ""}`;
     let list = units;
-    if (this._order?.key === key) list = this._order.ix.map((i) => units[i]);
-    else { units.forEach((u, i) => (u.ix = i)); list = paintOrder(units, view, right); this._order = { key, ix: list.map((u) => u.ix) }; }
+    if (f.order?.key === key) list = f.order.ix.map((i) => units[i]);
+    else { units.forEach((u, i) => (u.ix = i)); list = paintOrder(units, view, right); f.order = { key, ix: list.map((u) => u.ix) }; }
     const face = (q, col) => { g.beginPath(); path(q); g.fillStyle = g.strokeStyle = col; g.lineWidth = 0.6; g.fill(); g.stroke(); };
     const solid = (p, v) => {
       const top = p.top || p.p, n = p.p.length, b0 = p.p.map((q) => P(q[0], q[1], p.z0)), b1 = top.map((q) => P(q[0], q[1], p.z1)); let A = 0;
@@ -462,22 +542,26 @@ export class Scene {
         const o = u.item, order = paintOrder(u.list, view, right); for (const p of order) solid(p, heat ? amb + 0.12 : o.lm);
         if (o.def.fx && !heat) { g.save(); o.def.fx(g, ctxOf(o)); g.restore(); }
       } else if (u.draw) { g.save(); u.draw(P, lum(u.at[0], u.at[1], u.grp), face); g.restore(); }
-      else { const v = amb + 0.12 + (lum(u.at[0], u.at[1], u.wall ? this._near(u) : null) - amb - 0.12) * 0.3; solid(u, v); }
+      else { const v = amb + 0.12 + (lum(u.at[0], u.at[1], u.wall ? this._near(u, M) : null) - amb - 0.12) * 0.3; solid(u, v); }
     }
-    if (!heat) for (const o of this.items) if (o.shown && !o.def.parts && !o.def.flat && o.def.fx) { g.save(); o.def.fx(g, ctxOf(o)); g.restore(); }
+    if (!heat) for (const o of items) if (o.shown && !o.def.parts && !o.def.flat && o.def.fx) { g.save(); o.def.fx(g, ctxOf(o)); g.restore(); }
 
     // Alarm: the room flashes
-    for (const o of this.items) if (o.def.alarm && o.v1 > 0.01 && o.room) { floor(); g.beginPath(); path(o.room.poly); g.fillStyle = `rgba(${o.def.alarm.join()},${o.v1 * (0.3 + 0.25 * Math.sin(T * 6))})`; g.fill(); g.setTransform(dp, 0, 0, dp, 0, 0); this.busy = true; }
+    for (const o of items) if (o.def.alarm && o.v1 > 0.01 && o.room) { floor(); g.beginPath(); path(o.room.poly); g.fillStyle = `rgba(${o.def.alarm.join()},${o.v1 * (0.3 + 0.25 * Math.sin(T * 6))})`; g.fill(); g.setTransform(dp, 0, 0, dp, 0, 0); this.busy = true; }
 
-    const pick = this.edit && this.sel && this.items.find((o) => o.id === this.sel);
+    const pick = this.edit && this.sel && items.find((o) => o.id === this.sel);
     if (pick) { g.save(); g.beginPath(); path(this._hull(pick)); g.fillStyle = "rgba(91,140,255,.22)"; g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 4.5; g.lineJoin = "round"; g.stroke(); g.strokeStyle = "#5b8cff"; g.lineWidth = 2.5; g.stroke(); g.restore(); }
 
-    // Labels and buttons
+    this._labels(f, foc);
+  }
+
+  /** Labels and buttons follow the drawing. */
+  _labels({ m: M, items, P }, foc) {
     const put = (e, x, y, z, q) => { const p = P(x, y, z); e.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px) translate(-50%,-50%) scale(${q})`; };
-    const q = this.small && !foc && this.zoom < 1.4 ? 0.86 : 1;
+    const q = !foc && this.zoom < 1.4 ? (this.small ? 0.86 : 1) * (this.stacked ? 0.9 : 1) : 1;
     for (const r of M.rooms) put(r.elb, r.at[0], r.at[1], 200, q);
     const top = (o) => (o.def.z ?? (o.def.parts ? (o.topZ ??= o.def.parts({ ...o, on: 0 }).reduce((a, p) => Math.max(a, p.z1), 0)) + 330 : 400));
-    for (const o of this.items) if (o.eic) put(o.eic, o.live ? o.live[0] : o.x, o.live ? o.live[1] : o.y, top(o), q);
+    for (const o of items) if (o.eic) put(o.eic, o.live ? o.live[0] : o.x, o.live ? o.live[1] : o.y, top(o), q);
   }
 
   _out(r) {
@@ -486,7 +570,7 @@ export class Scene {
     let A = 0; r.poly.forEach((p, i) => { const e = r.poly[(i + 1) % r.poly.length]; A += p[0] * e[1] - e[0] * p[1]; });
     return (r.out = A < 0 ? r.poly.slice().reverse() : r.poly);
   }
-  _near(u) { if (u.grp === undefined) { const d = this.m.rooms.find((r) => !r.outdoor && inside([u.at[0] + 130, u.at[1] + 130], r.poly)) || this.m.rooms.find((r) => inside([u.at[0] - 130, u.at[1] - 130], r.poly)); u.grp = d ? d.grp : null; } return u.grp; }
+  _near(u, M) { if (u.grp === undefined) { const d = M.rooms.find((r) => !r.outdoor && inside([u.at[0] + 130, u.at[1] + 130], r.poly)) || M.rooms.find((r) => inside([u.at[0] - 130, u.at[1] - 130], r.poly)); u.grp = d ? d.grp : null; } return u.grp; }
   _cover(o) { const st = this.S(o.cover); if (!st || st.state === "unavailable") return 1; const p = st.attributes.current_position; return this.ease(`v${o.id}`, p != null ? p / 100 : st.state === "closed" ? 0 : 1, 2500); }
 
   /** Windows and doors: frame, glass, and a leaf that really turns. */
@@ -525,16 +609,16 @@ export class Scene {
   }
 
   _robot(o, floor, T) {
-    const a = this.S(o.map)?.attributes, pos = a?.vacuum_position || a?.robot_position, R = this.level.robot, g = this.g;
+    const a = this.S(o.map)?.attributes, pos = a?.vacuum_position || a?.robot_position, R = o.fl.level.robot, g = this.g, trail = (this.trails[o.id] ||= []);
     if (pos && R && isFinite(pos.x)) {
       const to = [R[0] * pos.x + R[2] * pos.y + R[4], R[1] * pos.x + R[3] * pos.y + R[5]];
       const x = this.ease(`rx${o.id}`, to[0], 2500), y = this.ease(`ry${o.id}`, to[1], 2500); o.live = [x, y];
-      if (o.active) { const l = this.trail[this.trail.length - 1]; if (!l || dist(l, o.live) > 60) this.trail.push([x, y]); if (this.trail.length > 900) this.trail.shift(); } else if (this.trail.length && o.v1 === 0) this.trail = [];
+      if (o.active) { const l = trail[trail.length - 1]; if (!l || dist(l, o.live) > 60) trail.push([x, y]); if (trail.length > 900) trail.shift(); } else if (o.v1 === 0) trail.length = 0;
     } else o.live = null;
     const F = frame({ ...o, x: o.live ? o.live[0] : o.x, y: o.live ? o.live[1] : o.y }); o.F = F; o.foot = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => F((u * o.w) / 2, (v * o.d) / 2));
     if (o.v1 < 0.01 || this.heat) return;
-    floor(); const here = o.live && this.m.roomAt(o.live);
+    floor(); const here = o.live && o.fl.m.roomAt(o.live);
     if (here) { g.beginPath(); here.poly.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.closePath(); g.fillStyle = `rgba(110,170,255,${o.v1 * (0.12 + 0.05 * Math.sin(T * 2.5))})`; g.fill(); }
-    if (this.trail.length > 1) { g.beginPath(); this.trail.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.strokeStyle = `rgba(150,205,255,${0.55 * o.v1})`; g.lineWidth = 130; g.lineJoin = g.lineCap = "round"; g.stroke(); }
+    if (trail.length > 1) { g.beginPath(); trail.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.strokeStyle = `rgba(150,205,255,${0.55 * o.v1})`; g.lineWidth = 130; g.lineJoin = g.lineCap = "round"; g.stroke(); }
   }
 }

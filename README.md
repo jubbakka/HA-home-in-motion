@@ -8,7 +8,7 @@ Au départ, c'était un tableau de bord pour mon appart. J'en ai fait une intég
 
 Quand une machine tourne, tu vois le tambour tourner. Le robot se déplace dans les pièces, une fenêtre ouverte en oscillo est dessinée en oscillo, et une lampe allumée éclaire vraiment autour d'elle. Le soleil suit sa position réelle et entre par les fenêtres du bon côté. S'il pleut dehors, il pleut aussi sur le plan.
 
-Le plan se dessine à la souris ou au doigt, sans YAML. Il est enregistré dans ton Home Assistant, sans compte à créer ni serveur extérieur.
+Le plan se dessine à la souris ou au doigt, sans YAML. Il est enregistré dans ton Home Assistant, sans compte à créer ni serveur extérieur. Si tu as un duplex ou une maison, les étages s'affichent l'un au-dessus de l'autre.
 
 | Nuit | Températures | Éditeur |
 |---|---|---|
@@ -37,13 +37,23 @@ Ensuite, touche un mur pour poser une porte ou une fenêtre, et ajoute des objet
 
 Pour modifier un objet, **appuie longtemps dessus** dans la vue 3D (clic droit sur ordinateur), ou touche le crayon : tu changes son type, sa taille, son appareil, et tu le glisses pour le déplacer, en 3D comme à plat. Une suspension se règle en long ou en rond, avec le nombre de suspentes, de luminaires et l’abat-jour (cône, globe, dôme, tube).
 
+### Plusieurs étages
+
+![Duplex](docs/floors.png)
+
+1. **Réglages → Étages → Ajouter un étage au-dessus** (ou en dessous, pour un sous-sol).
+2. L'étage voisin apparaît en pointillés : trace par-dessus, ou touche **Reprendre les pièces de l'étage voisin**. Si l'étage était déjà dessiné ailleurs, **Déplacer cet étage** le recale.
+3. Pose un **Escalier** à l'étage du bas : droit, quart tournant, demi-tour ou colimaçon. Il ouvre tout seul une trémie dans l'étage du dessus.
+
+En 3D, **Tout** montre les étages empilés. Touche une pièce pour t'en approcher, ou le nom d'un étage pour le voir seul.
+
 Pense à régler la **direction vers le haut du plan** dans Réglages : c'est elle qui place le soleil.
 
 ## L'ajouter à un tableau de bord
 
 ```yaml
 type: custom:home-in-motion-card
-# level: Étage 1     nom ou numéro (0 = premier)
+# level: Étage 1     un seul étage : nom ou numéro (0 = le plus bas). Sans cette ligne, tous les étages
 # height: 500        en pixels
 ```
 
@@ -56,7 +66,6 @@ type: custom:home-in-motion-card
 
 ## À venir
 
-- Vue duplex et maison : étages empilés, avec l'escalier
 - Bouton « Nettoyer cette pièce »
 
 ---
@@ -68,13 +77,15 @@ A Home Assistant integration that draws your home in 3D and keeps it in sync wit
 
 It started as a dashboard for my own flat. When the washing machine runs, you see the drum turn. The vacuum moves from room to room, a tilted window is drawn tilted, and a lamp that's on lights up the space around it. The sun follows its real position, and if it's raining outside, it rains on the plan too.
 
-You draw the plan with a mouse or a finger, no YAML needed. It's stored in your Home Assistant, with no account and no outside server.
+You draw the plan with a mouse or a finger, no YAML needed. It's stored in your Home Assistant, with no account and no outside server. If your home has several floors, they are shown one above the other.
 
 **Install** (Home Assistant 2025.1+): in HACS add `https://github.com/jubbakka/HA-home-in-motion` as a custom repository of type *Integration*, download it, restart, then add the **Home in Motion** integration. Without HACS, unzip `home_in_motion.zip` from the [releases](https://github.com/jubbakka/HA-home-in-motion/releases) into `custom_components/home_in_motion`.
 
 **Draw your plan** from the sidebar: trace over a picture, draw by hand, or import the rooms of your vacuum's map. Set the compass bearing of the top of the plan in Settings so the sun is right. To edit an object, long-press it in the 3D view (right-click on a computer) or tap the pencil: change its type, size and device, and drag it around, in 3D or on the flat plan. Pendants come in a line or in a circle, with several shades.
 
-**Dashboard card:** `type: custom:home-in-motion-card`, with optional `level` and `height`.
+**Several floors:** add them in Settings, above or below. The next floor shows as dashes to trace over, and a staircase opens its own stairwell in the floor above. In 3D, *All* stacks every floor; tap a room to get closer, or a floor's name to see it alone.
+
+**Dashboard card:** `type: custom:home-in-motion-card`, with optional `level` (one floor, by name or number, 0 being the lowest; every floor by default) and `height`.
 
 Only administrators can edit. Exported plans contain your entity names, so think twice before publishing one.
 
