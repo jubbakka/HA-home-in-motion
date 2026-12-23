@@ -39,6 +39,8 @@ const CSS = `
 .mq .ct .on{background:#5b8cff}
 .mq .lv{position:absolute;right:14px;top:14px;display:flex;flex-direction:column-reverse;gap:6px}
 .mq .lv button{background:rgba(12,18,32,.72);border-radius:12px;padding:8px 12px;font-size:13px}.mq .lv .on{background:#5b8cff}.mq.small .lv{top:58px;gap:5px;align-items:flex-end}.mq.small .lv button{padding:7px 10px;font-size:12px}
+.mq.tight .lv{left:14px;top:54px;flex-direction:row-reverse;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}.mq.tight .lv button{flex:none;padding:7px 10px;font-size:12px}
+.mq.low .ct{display:grid;grid-template-rows:repeat(4,auto);grid-auto-flow:column;gap:6px}.mq.low .ct button{width:38px;height:38px}
 .mq .sh{position:absolute;left:14px;bottom:18px;max-width:min(430px,calc(100% - 88px));max-height:55%;overflow:auto;box-sizing:border-box;background:rgba(12,18,32,.9);border-radius:20px;padding:14px;display:none;touch-action:pan-y}
 .mq .sh h3{margin:0 0 10px;font-size:17px;font-weight:600}.mq .sh div{display:flex;flex-wrap:wrap;gap:8px}
 .mq .sh button{background:rgba(255,255,255,.1);border-radius:12px;padding:10px 12px;font-size:13px;min-height:42px}.mq .sh button.on{background:#ffcf70;color:#3a2500}
@@ -81,7 +83,7 @@ export class Scene {
     this.lay = el("", this.el); this.hud = el("hud", this.el); this.lvEl = el("lv", this.el); this.ct = el("ct", this.el); this.sh = el("sh", this.el); this.lg = el("lg", this.el);
     Object.assign(this, { yaw: null, pitch: 0.92, tilt: 0.92, zoom: 1, focus: null, heat: null, spin: false, all: false, still: matchMedia("(prefers-reduced-motion:reduce)").matches, e: new Map(), trails: {}, levelIx: 0, stack: true, shut: false, roof: null, floors: [], edit: null, sel: null, selRoom: null, onHold: null, onLevel: null });
     this._controls(); this._pointer();
-    this.ro = new ResizeObserver(() => this.kick()); this.ro.observe(this.el);
+    this.ro = new ResizeObserver(() => { this._fit(); this.kick(); }); this.ro.observe(this.el);
     this.io = new IntersectionObserver((r) => { this.seen = r[r.length - 1].isIntersecting; if (this.seen) this.kick(); }); this.io.observe(this.el);
     this._vis = () => !document.hidden && this.kick(); document.addEventListener("visibilitychange", this._vis);
   }
@@ -312,14 +314,22 @@ export class Scene {
     add(tr("close"), () => { this.focus = null; this.update(); });
   }
   _legend() {
-    const m = this.heat; this.lg.style.display = m && !this.focus ? "block" : "none"; this.small = this.el.clientWidth < 600; this.el.classList.toggle("small", this.small); this.pad = 0;
+    const m = this.heat; this.lg.style.display = m && !this.focus ? "block" : "none"; this.small = this.el.clientWidth < 600; this.el.classList.toggle("small", this.small); this.pad = 0; this._fit();
     if (!m) return;
     const a = SCALE[m], a0 = a[0][0], a1 = a[a.length - 1][0];
     this.lg.textContent = tr(m === "t" ? "temperature" : "humidity");
     el("", this.lg, "i").style.background = `linear-gradient(90deg,${a.map((q) => `rgb(${q.slice(1).join()}) ${Math.round(((q[0] - a0) / (a1 - a0)) * 100)}%`).join()})`;
     const p = el("", this.lg, "p"); for (const t of m === "t" ? [`16° ${tr("cold")}`, "21°", `26° ${tr("hot")}`] : [`30 % ${tr("dry")}`, "52 %", `75 % ${tr("humid")}`]) el("", p, "span").textContent = t;
-    this.lg.style.top = this.small ? `${this.hud.offsetTop + this.hud.offsetHeight + 8}px` : "";
+    this.lg.style.top = this.small ? `${Math.max(this.hud.offsetTop + this.hud.offsetHeight, this.lvEl.childElementCount ? this.lvEl.offsetTop + this.lvEl.offsetHeight : 0) + 8}px` : "";
     if (this.small && !this.focus) this.pad = Math.max(0, this.lg.offsetTop + this.lg.offsetHeight - 60);
+  }
+
+  /** Short cards, or a phone showing the heat scale: floor names go in a row, then the tools take two columns if they still don't fit. */
+  _fit() {
+    const h = this.el.clientHeight, C = this.el.classList, key = `${this.el.clientWidth}|${h}|${this.small}|${this.lvEl.childElementCount}|${!!this.heat}`; if (!h || key === this._fitKey) return;
+    this._fitKey = key; C.remove("tight", "low");
+    const over = () => this.lvEl.offsetTop + this.lvEl.offsetHeight + 8 > this.ct.offsetTop || this.ct.offsetTop < 8;
+    if (this.lvEl.childElementCount && ((this.small && this.heat) || over())) C.add("tight"); if (over()) C.add("low");
   }
 
   /** What an array of panels gives right now, in watts. */

@@ -1,5 +1,15 @@
 # Notes de version / Release notes
 
+## 0.6.1
+
+- Sur la carte du tableau de bord, les noms des étages ne passent plus sous les autres boutons.
+- Sur téléphone, l'échelle des températures ne cache plus les noms des étages.
+
+**English**
+
+- On the dashboard card, floor names no longer slip under the other buttons.
+- On a phone, the temperature scale no longer hides the floor names.
+
 ## 0.6.0
 
 - Une pièce peut monter jusqu'au toit : coche « Plafond cathédrale » pour voir ses grands murs et la charpente.
