@@ -1,0 +1,11 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home in Motion",
+        "description": "Ajoute la maquette 3D de ton logement dans le menu. Le plan se dessine là-bas, rien à remplir ici."
+      }
+    },
+    "abort": { "single_instance_allowed": "Déjà configuré. Une seule configuration est possible." }
+  }
+}

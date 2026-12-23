@@ -1,0 +1,77 @@
+# Home in Motion
+
+Ton logement en 3D dans Home Assistant, qui bouge comme en vrai.
+*A living 3D model of your home for Home Assistant. [English below](#english).*
+
+![Vue de jour](docs/day.png)
+
+- **Tout s'anime selon l'état réel** : le linge tourne, l'imprimante imprime, le robot se déplace, les fenêtres basculent, les lampes éclairent la pièce.
+- **Vrai soleil, vraie météo** : la lumière entre par les bonnes fenêtres à la bonne heure, il pleut quand il pleut.
+- **Un éditeur, pas de YAML** : tu dessines, tu poses les objets, tu choisis l'appareil dans une liste.
+- **Tout reste chez toi** : aucun serveur extérieur, aucun compte.
+
+| Nuit | Températures | Éditeur |
+|---|---|---|
+| ![Nuit](docs/night.png) | ![Températures](docs/heat.png) | ![Éditeur](docs/editor.png) |
+
+## Installer
+
+Il faut Home Assistant 2025.1 ou plus récent.
+
+1. Dans HACS (« Marketplace »), menu ⋮ → **Dépôts personnalisés**.
+2. Ajoute `https://github.com/jubbakka/HA-home-in-motion`, type **Intégration**, puis télécharge **Home in Motion**.
+3. Redémarre Home Assistant.
+4. **Paramètres → Appareils et services → Ajouter une intégration → Home in Motion**.
+
+Sans HACS : copie `custom_components/home_in_motion` dans le dossier `custom_components` de ta configuration, puis reprends à l'étape 3.
+
+## Dessiner son plan
+
+Ouvre **Home in Motion** dans le menu et choisis un départ :
+
+- **Depuis une image** : importe un plan ou une photo, touche les deux bouts d'un mur dont tu connais la longueur, puis trace par-dessus.
+- **Dessiner à la main** : glisse d'un coin à l'autre pour chaque pièce. Les murs se collent tout seuls.
+- **Depuis le robot** : les pièces viennent de la carte de l'aspirateur, si l'intégration les fournit (attribut `rooms` avec `x0, y0, x1, y1` ou `outline`, comme Dreame ou Xiaomi Cloud Map Extractor).
+
+Ensuite, touche un mur pour poser une porte ou une fenêtre, et ajoute des objets. Si une pièce est reliée à une **zone** de Home Assistant, un bouton pose ses appareils pour toi.
+
+Pense à régler la **direction vers le haut du plan** dans Réglages : c'est elle qui place le soleil.
+
+## L'ajouter à un tableau de bord
+
+```yaml
+type: custom:home-in-motion-card
+# level: Étage 1     nom ou numéro (0 = premier)
+# height: 500        en pixels
+```
+
+## Bon à savoir
+
+- Seuls les administrateurs modifient le plan, tout le monde peut le voir.
+- « Exporter le plan » crée un fichier de sauvegarde. Il contient les noms de tes appareils : évite de le publier.
+- Un appareil sur prise connectée peut s'animer à partir de sa puissance.
+- Supprimer l'intégration efface le plan.
+
+## À venir
+
+- Vue duplex et maison : étages empilés, avec l'escalier
+- Bouton « Nettoyer cette pièce »
+
+---
+
+<a id="english"></a>
+## English
+
+Home in Motion draws your home in 3D and animates it from the real state of your devices: laundry tumbling, prints growing, the vacuum driving around, windows tilting, true sunlight and weather. Everything runs locally.
+
+**Install** (Home Assistant 2025.1+): in HACS add `https://github.com/jubbakka/HA-home-in-motion` as a custom repository of type *Integration*, download it, restart, then add the **Home in Motion** integration.
+
+**Draw your plan** from the sidebar: trace over a picture, draw by hand, or import the rooms of your vacuum's map. Set the compass bearing of the top of the plan in Settings so the sun is right.
+
+**Dashboard card:** `type: custom:home-in-motion-card`, with optional `level` and `height`.
+
+Only administrators can edit. Exported plans contain your entity names, so think twice before publishing one.
+
+## License
+
+[MIT](LICENSE)

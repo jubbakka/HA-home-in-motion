@@ -1,0 +1,15 @@
+{
+  "domain": "home_in_motion",
+  "name": "Home in Motion",
+  "after_dependencies": ["lovelace"],
+  "codeowners": ["@jubbakka"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
+  "documentation": "https://github.com/jubbakka/HA-home-in-motion",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/jubbakka/HA-home-in-motion/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}
