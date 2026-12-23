@@ -99,8 +99,15 @@ export function drawRoof(R, X) {
   const ge = end * L; if (Math.abs(vu) > 0.001) {
     const sun1 = Math.max(0, end * (u[0] * sun[0] + u[1] * sun[1])) * bright;
     face([pt(ge, -W, -4), pt(ge, W, -4), pt(ge, 0, top - 60)], col(WALL, amb * 0.86 + 0.1 * sun1));
+    // A cathedral room can have its gable glazed up to the ridge.
+    if (R.def.glazed === end) {
+      const b = 110, h = top - 60, z = (c) => (h - 230) * (1 - Math.abs(c) / (W - 480)) + b, tri = [pt(ge, -W + 480, b), pt(ge, W - 480, b), pt(ge, 0, h - 230 + b)];
+      path(tri); g.fillStyle = X.night > 0.4 ? "#ffd68a" : col([140, 186, 214], amb + 0.1 * sun1); g.fill(); g.strokeStyle = col([246, 249, 255], amb + 0.1); g.lineJoin = "round"; g.lineWidth = Math.max(1.2, 70 * k); g.stroke();
+      g.beginPath(); for (let c = -2; c <= 2; c++) { const q = c * 950; if (Math.abs(q) < W - 700) { g.moveTo(...pt(ge, q, b)); g.lineTo(...pt(ge, q, z(q))); } } g.lineWidth = Math.max(0.9, 50 * k); g.stroke();
+    } else {
     const o = Array.from({ length: 24 }, (_, i) => pt(ge, Math.cos((i / 24) * 6.2832) * 300, top * 0.42 + Math.sin((i / 24) * 6.2832) * 300));
     path(o); g.fillStyle = X.night > 0.4 ? "#ffd68a" : col([120, 160, 190], amb); g.fill(); g.strokeStyle = col([246, 249, 255], amb + 0.1); g.lineWidth = Math.max(1, 60 * k); g.stroke();
+    }
     // Under the overhang of the far slope.
     if (!seen(-near)) face([on(-near, ge, 0, -H), on(-near, end * A, 0, -H), on(-near, end * A, len, -H), on(-near, ge, len, -H)], col(FASCIA, amb * 0.6));
     for (const s of [-near, near]) face([on(s, end * A, 0), on(s, end * A, len), pt(end * A, s * (W + over), top - len * sn - H), pt(end * A, 0, top - H)], col(FASCIA, amb * 0.92 + 0.08 * sun1));

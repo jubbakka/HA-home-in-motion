@@ -170,9 +170,11 @@ export class Editor {
     const g = L.bg, im = this.images[L.id]; if (g && im) o.push(`<image href="${esc(im)}" x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" opacity="${g.op ?? 0.6}" preserveAspectRatio="none"/>`);
     const step = s > 0.045 ? 500 : 1000; o.push(`<defs><pattern id="gd" width="${step}" height="${step}" patternUnits="userSpaceOnUse"><path d="M${step} 0H0V${step}" fill="none" stroke="${ink}" stroke-opacity=".09" stroke-width="${px}"/></pattern></defs><rect x="${x}" y="${y}" width="${w * px}" height="${h * px}" fill="url(#gd)"/>`);
     const P = (a) => a.map((q) => q.map((n) => Math.round(n)).join()).join(" "), sel = this.get(this.sel), trans = im && g ? 0.45 : 0.92;
-    for (const r of L.rooms) o.push(`<polygon points="${P(r.poly)}" fill="${TINT[r.floor] || (r.outdoor ? TINT.concrete : TINT.wood)}" fill-opacity="${trans}" ${sel === r ? `stroke="${acc}" stroke-width="${6 * px}"` : ""}/>`);
+    for (const r of L.rooms) o.push(`<polygon points="${P(r.poly)}" fill="${TINT[r.floor] || (r.outdoor ? TINT.concrete : TINT.wood)}" fill-opacity="${r.void ? 0.12 : trans}" ${sel === r ? `stroke="${acc}" stroke-width="${6 * px}"` : ""}/>`);
     const cut = compile({ rooms: L.rooms, openings: L.openings, items: [] });
     for (const q of cut.walls) o.push(`<path d="M${q.a.join()}L${q.b.join()}" stroke="${q.rail ? "#8793a3" : "#3c4250"}" stroke-width="${q.rail ? 50 : 130}" stroke-linecap="square"/>`);
+    // A void is crossed out, as on an architect's plan.
+    for (const r of L.rooms) if (r.void) { const b = bounds(r.poly); o.push(`<path d="M${b.x0},${b.y0}L${b.x1},${b.y1}M${b.x1},${b.y0}L${b.x0},${b.y1}" stroke="${ink}" stroke-opacity=".35" stroke-width="${1.5 * px}" stroke-dasharray="${8 * px} ${6 * px}"/>`); }
     // Dashed: the neighbouring floor, and the stairs that come up from below.
     if (this.guide) {
       for (const r of this.guide.rooms) o.push(`<polygon points="${P(r.poly)}" fill="none" stroke="${acc}" stroke-opacity=".75" stroke-width="${2 * px}" stroke-dasharray="${7 * px} ${5 * px}"/>`);
@@ -355,6 +357,7 @@ export class Editor {
     const n = this.text(tr("name"), r.name, (v) => (r.name = v)); if (/^(Pièce|Room) \d+$/.test(r.name) && !this.sm) setTimeout(() => n.select?.(), 60);
     this.choice(tr("floor"), r.floor || "wood", ["wood", "tiles", "carpet", "concrete", "deck", "grass"].map((k) => [k, tr(k)]), (v) => (r.floor = v));
     this.check(tr("outdoor"), r.outdoor, (v) => (r.outdoor = v)); if (r.outdoor) this.check(tr("covered"), r.covered, (v) => (r.covered = v));
+    if (!r.outdoor && !r.void) this.check(tr("tall"), r.tall, (v) => (r.tall = v || undefined)); if (!r.outdoor && !r.tall && this.levelIx) this.check(tr("voidRoom"), r.void, (v) => (r.void = v || undefined)); if (r.void) mk("p", "mu", this.in, tr("voidHelp"));
     const A = Object.values(this.hass.areas || {}).sort((a, b) => a.name.localeCompare(b.name));
     if (A.length) { this.choice(tr("area"), r.area || "", [["", tr("none")], ...A.map((a) => [a.area_id, a.name])], (v) => { r.area = v || undefined; if (v) this._linkArea(r, A.find((a) => a.area_id === v)); }); if (r.area) this.button(tr("addArea"), () => this._fillArea(r), "p", "mdi:auto-fix"); }
     this.pick(tr("tempEntity"), r.temp, ["sensor"], "temperature", (v) => (r.temp = v)); this.pick(tr("humEntity"), r.hum, ["sensor"], "humidity", (v) => (r.hum = v)); this.pick(tr("motionEntity"), r.motion, ["binary_sensor"], "motion", (v) => (r.motion = v));
@@ -435,6 +438,7 @@ export class Editor {
     this.choice(tr("ridge"), R.alongX ? "x" : "y", [["x", tr("ridgeX")], ["y", tr("ridgeY")]], (v) => (f.ridge = v));
     const cf = this.field(tr("color")), c = mk("input", "", cf); c.type = "color"; c.value = f.rgb ? `#${f.rgb.map((n) => n.toString(16).padStart(2, "0")).join("")}` : TILES; c.onchange = () => this.edit(() => (f.rgb = [1, 3, 5].map((i) => parseInt(c.value.slice(i, i + 2), 16))));
     const sides = [1, -1].map((s) => [String(s), this._facing(R, s)]);
+    this.choice(tr("glazed"), String(f.glazed || 0), [["0", tr("none")], ...[-1, 1].map((m) => [String(m), `${tr("compass").split(",")[Math.round(((P.north || 0) + (Math.atan2(R.u[0] * m, -R.u[1] * m) * 180) / Math.PI + 720) / 45) % 8]}`])], (v) => { if (+v) f.glazed = +v; else delete f.glazed; });
     this.check(tr("chimney"), f.chimney, (v) => { if (v) f.chimney = { at: Math.round(-R.L * 0.6), side: -1 }; else delete f.chimney; });
     if (f.chimney) { const q = mk("div", "two", this.in); this.choice(tr("roofSide"), String(f.chimney.side), sides, (v) => (f.chimney.side = +v), q); num(tr("shift"), Math.round(f.chimney.at / 10), (v) => (f.chimney.at = clamp(Math.round(v) * 10, -Math.round(R.L), Math.round(R.L))), q); }
     (f.solar ||= []).forEach((s, i) => {
@@ -460,7 +464,7 @@ export class Editor {
     mk("h3", "", this.in, tr("roof")); this.button(tr("roofSolar"), () => this._openRoof(), "", "mdi:solar-power-variant");
     mk("h3", "", this.in, tr("levels")); [...P.levels.keys()].reverse().forEach((i) => { const l = P.levels[i], b = this.button(l.name, () => this.goLevel(i), i === this.levelIx ? "p" : ""); b.style.justifyContent = "flex-start"; }); this.text(tr("name"), this.level.name, (v) => (this.level.name = v || tr("level")), { keep: false });
     const fresh = (name) => ({ id: uid(), name, rooms: [], openings: [], items: [] }), G = this.guide;
-    if (G && !this.level.rooms.length) this.button(tr("copyWalls"), () => { this.edit(() => { this.level.rooms = G.rooms.filter((r) => !r.outdoor).map((r, n) => ({ id: uid(), name: `${tr("newRoom")} ${n + 1}`, floor: r.floor || "wood", poly: r.poly.map((q) => [...q]) })); }); this.fit(); }, "p", "mdi:content-copy");
+    if (G && !this.level.rooms.length) this.button(tr("copyWalls"), () => { this.edit(() => { this.level.rooms = G.rooms.filter((r) => !r.outdoor).map((r, n) => ({ id: uid(), name: `${tr("newRoom")} ${n + 1}`, floor: r.floor || "wood", poly: r.poly.map((q) => [...q]), ...(r.tall && this.guide === this.plan.levels[this.levelIx - 1] ? { void: true } : {}) })); }); this.fit(); }, "p", "mdi:content-copy");
     if (G && this.level.rooms.length) this.button(tr("moveLevel"), () => { this.setTool("floormove"); this.help(tr("helpMoveLevel")); }, "", "mdi:cursor-move");
     this.button(tr("addLevel"), () => { this.edit(() => { P.levels.splice(this.levelIx + 1, 0, fresh(`${tr("level")} ${this.levelIx + 1}`)); this.levelIx++; }); this.fit(); }, "", "mdi:layers-plus");
     this.button(tr("addBelow"), () => { this.edit(() => { P.levels.splice(this.levelIx, 0, fresh(this.levelIx ? tr("level") : tr("basement"))); }); this.fit(); }, "", "mdi:layers-plus"); if (P.levels.length > 1) this.button(tr("delLevel"), async () => { if (await this.confirm(`${tr("delLevel")} (${this.level.name})`)) { this.edit(() => { P.levels.splice(this.levelIx, 1); this.levelIx = Math.max(0, this.levelIx - 1); }); this.fit(); } }, "d");
@@ -508,7 +512,7 @@ export function robotMaps(hass) {
 export function cleanPlan(p) {
   if (!p || !Array.isArray(p.levels) || !p.levels.length) throw new Error("plan"); const num = (v) => typeof v === "number" && isFinite(v), pt = (q) => Array.isArray(q) && num(q[0]) && num(q[1]);
   const out = { version: 1, name: String(p.name || ""), north: num(p.north) ? p.north : 0, wall: num(p.wall) ? clamp(p.wall, 300, 2400) : 1050, weather: p.weather, people: Array.isArray(p.people) ? p.people.map(String) : [] };
-  if (p.roof && typeof p.roof === "object") { const f = p.roof, k = {}; for (const n of ["tilt", "over", "yaw"]) if (num(f[n])) k[n] = f[n]; if (["x", "y"].includes(f.ridge)) k.ridge = f.ridge; if (Array.isArray(f.rgb) && f.rgb.length === 3 && f.rgb.every(num)) k.rgb = f.rgb; if (num(f.chimney?.at)) k.chimney = { at: f.chimney.at, side: f.chimney.side === 1 ? 1 : -1 };
+  if (p.roof && typeof p.roof === "object") { const f = p.roof, k = {}; for (const n of ["tilt", "over", "yaw"]) if (num(f[n])) k[n] = f[n]; if (["x", "y"].includes(f.ridge)) k.ridge = f.ridge; if (Array.isArray(f.rgb) && f.rgb.length === 3 && f.rgb.every(num)) k.rgb = f.rgb; if (num(f.chimney?.at)) k.chimney = { at: f.chimney.at, side: f.chimney.side === 1 ? 1 : -1 }; if (f.glazed === 1 || f.glazed === -1) k.glazed = f.glazed;
     k.solar = (Array.isArray(f.solar) ? f.solar : []).filter((s) => s && typeof s === "object").map((s) => { const o = { side: s.side === -1 ? -1 : 1 }; for (const n of ["cols", "rows", "at", "from", "peak"]) if (num(s[n])) o[n] = s[n]; for (const n of ["power", "today"]) if (s[n]) o[n] = String(s[n]); return o; }); out.roof = k; }
   out.levels = p.levels.map((l) => ({ id: String(l.id || uid()), name: String(l.name || tr("level")), ...(l.bg && num(l.bg.w) ? { bg: l.bg } : {}), ...(Array.isArray(l.robot) && l.robot.length === 6 && l.robot.every(num) ? { robot: l.robot } : {}), rooms: (l.rooms || []).filter((r) => Array.isArray(r.poly) && r.poly.length > 2 && r.poly.every(pt)).map((r) => ({ ...r, id: String(r.id || uid()) })), openings: (l.openings || []).filter((o) => pt(o.a) && pt(o.b)).map((o) => ({ ...o, id: String(o.id || uid()) })), items: (l.items || []).filter((i) => CATALOG[i.type] && num(i.x) && num(i.y)).map((i) => ({ ...i, id: String(i.id || uid()) })) })); return out;
 }

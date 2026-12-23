@@ -1,5 +1,17 @@
 # Notes de version / Release notes
 
+## 0.6.0
+
+- Une pièce peut monter jusqu'au toit : coche « Plafond cathédrale » pour voir ses grands murs et la charpente.
+- À l'étage, une pièce peut être un vide sur celle du dessous. Une mezzanine ouverte sur ce vide reçoit un garde-corps.
+- Le toit peut avoir un pignon vitré, qui s'éclaire la nuit.
+
+**English**
+
+- A room can rise all the way to the roof: tick "Cathedral ceiling" to see its tall walls and the rafters.
+- Upstairs, a room can be open to the one below. A mezzanine that looks onto it gets a railing.
+- The roof can have a glazed gable, which lights up at night.
+
 ## 0.5.0
 
 - Ta maison peut avoir un toit. La vue « Maison » la montre fermée, et le toit s'efface quand tu regardes l'intérieur.

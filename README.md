@@ -45,6 +45,8 @@ Pour modifier un objet, **appuie longtemps dessus** dans la vue 3D (clic droit s
 2. L'étage voisin apparaît en pointillés : trace par-dessus, ou touche **Reprendre les pièces de l'étage voisin**. Si l'étage était déjà dessiné ailleurs, **Déplacer cet étage** le recale.
 3. Pose un **Escalier** à l'étage du bas : droit, quart tournant, demi-tour ou colimaçon. Il ouvre tout seul une trémie dans l'étage du dessus.
 
+**Salon cathédrale** : coche « Plafond cathédrale » sur la pièce du bas. À l'étage, dessine une pièce au même endroit et coche « Vide sur l'étage du dessous ». Un passage ouvert entre ce vide et la mezzanine devient un garde-corps. Le toit peut avoir un pignon vitré.
+
 En 3D, **Tout** montre les étages empilés. Touche une pièce pour t'en approcher, ou le nom d'un étage pour le voir seul.
 
 Pense à régler la **direction vers le haut du plan** dans Réglages : c'est elle qui place le soleil.
@@ -83,7 +85,7 @@ You draw the plan with a mouse or a finger, no YAML needed. It's stored in your 
 
 **Draw your plan** from the sidebar: trace over a picture, draw by hand, or import the rooms of your vacuum's map. Set the compass bearing of the top of the plan in Settings so the sun is right. To edit an object, long-press it in the 3D view (right-click on a computer) or tap the pencil: change its type, size and device, and drag it around, in 3D or on the flat plan. Pendants come in a line or in a circle, with several shades.
 
-**Several floors:** add them in Settings, above or below. The next floor shows as dashes to trace over, and a staircase opens its own stairwell in the floor above. In 3D, *All* stacks every floor; tap a room to get closer, or a floor's name to see it alone.
+**Several floors:** add them in Settings, above or below. The next floor shows as dashes to trace over, and a staircase opens its own stairwell in the floor above. For a cathedral living room, tick *Cathedral ceiling* on the room, then draw a room above it and tick *Open to the floor below*. In 3D, *All* stacks every floor; tap a room to get closer, or a floor's name to see it alone.
 
 **Dashboard card:** `type: custom:home-in-motion-card`, with optional `level` (one floor, by name or number, 0 being the lowest; every floor by default) and `height`.
 
