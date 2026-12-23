@@ -42,6 +42,7 @@ const CSS = `
 .mq .sh button{background:rgba(255,255,255,.1);border-radius:12px;padding:10px 12px;font-size:13px;min-height:42px}.mq .sh button.on{background:#ffcf70;color:#3a2500}
 .mq .lg{position:absolute;left:14px;bottom:18px;width:min(300px,calc(100% - 100px));box-sizing:border-box;background:rgba(12,18,32,.82);border-radius:16px;padding:11px 14px;font-size:12px;display:none}
 .mq .lg i{display:block;height:10px;border-radius:5px;margin:8px 0 5px}.mq .lg p{display:flex;justify-content:space-between;margin:0;opacity:.85}
+.mq.small .sh{max-height:44%;padding:12px}.mq.small .sh h3{margin-bottom:8px}.mq.small .sh div{gap:6px}.mq.small .sh button{padding:8px 10px;min-height:38px}
 .mq.small .lg{bottom:auto;right:14px;width:auto;padding:8px 12px;font-size:11px}.mq.small .ic{--mdc-icon-size:14px;width:25px;height:25px}.mq.small .lb{font-size:11px;padding:4px 8px}.mq.small .lb b{font-size:13px}
 .mq .sn{position:absolute;left:0;top:0;width:260px;height:260px;margin:-130px 0 0 -130px;border-radius:50%;pointer-events:none;display:none}
 .mq .wx{position:absolute;inset:0;overflow:hidden;pointer-events:none}.mq .wx i{position:absolute;display:block}
@@ -294,12 +295,13 @@ export class Scene {
     if (cv.width !== Math.round(w * dp) || cv.height !== Math.round(h * dp)) { cv.width = Math.round(w * dp); cv.height = Math.round(h * dp); }
     this.busy = false;
     const foc = M.rooms.find((r) => r.id === this.focus), b = foc ? foc.b : M.box;
-    if (this.yaw == null) { const bw = M.box.x1 - M.box.x0, bh = M.box.y1 - M.box.y0; this.yaw = bw > bh === w > h ? 0.35 : -1.2; }
+    if (this.yaw == null) { const bw = M.box.x1 - M.box.x0, bh = M.box.y1 - M.box.y0; this.yaw = bw > bh === w > h ? (w < 600 ? 0.16 : 0.35) : w < 600 ? -1.41 : -1.2; }
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), sp = Math.sin(this.pitch), cp = Math.cos(this.pitch);
     const bw = b.x1 - b.x0 + 500, bh = b.y1 - b.y0 + 500, ew = Math.abs(c) * bw + Math.abs(s) * bh, eh = (Math.abs(s) * bw + Math.abs(c) * bh) * sp + (H + 450) * cp;
-    const k0 = Math.min((w * 0.94) / ew, (h - 90 - (this.pad || 0)) / eh) * (foc ? 0.72 : 1);
+    // On a phone, the room sheet must not hide the room it describes.
+    const low = this.small && foc ? this.sh.offsetHeight + 12 : 0, k0 = Math.min((w * 0.94) / ew, (h - 90 - (this.pad || 0) - low) / eh) * (foc ? 0.72 : 1);
     const ox = this.ease("ox", (b.x0 + b.x1) / 2, 600), oy = this.ease("oy", (b.y0 + b.y1) / 2, 600), k = this.ease("k", k0, 600) * this.zoom;
-    const cx = w / 2, cy = h / 2 + 20 + (this.pad || 0) / 2, view = [-s, c], right = [c, s];
+    const cx = w / 2, cy = h / 2 + 20 + (this.pad || 0) / 2 - this.ease("low", low / 2, 600), view = [-s, c], right = [c, s];
     const P = (x, y, z) => { const X = x - ox, Y = y - oy; return [cx + (X * c + Y * s) * k, cy + ((Y * c - X * s) * sp - z * cp) * k]; };
 
     // Sky and sun
