@@ -1,14 +1,14 @@
 # Home in Motion
 
-Ton logement en 3D dans Home Assistant, qui bouge comme en vrai.
-*A living 3D model of your home for Home Assistant. [English below](#english).*
+Une intégration Home Assistant qui dessine ton logement en 3D et le fait vivre avec tes appareils. *[English below](#english)*
 
 ![Vue de jour](docs/day.png)
 
-- **Tout s'anime selon l'état réel** : le linge tourne, l'imprimante imprime, le robot se déplace, les fenêtres basculent, les lampes éclairent la pièce.
-- **Vrai soleil, vraie météo** : la lumière entre par les bonnes fenêtres à la bonne heure, il pleut quand il pleut.
-- **Un éditeur, pas de YAML** : tu dessines, tu poses les objets, tu choisis l'appareil dans une liste.
-- **Tout reste chez toi** : aucun serveur extérieur, aucun compte.
+Au départ, c'était un tableau de bord pour mon appart. J'en ai fait une intégration pour que d'autres puissent s'en servir.
+
+Quand une machine tourne, tu vois le tambour tourner. Le robot se déplace dans les pièces, une fenêtre ouverte en oscillo est dessinée en oscillo, et une lampe allumée éclaire vraiment autour d'elle. Le soleil suit sa position réelle et entre par les fenêtres du bon côté. S'il pleut dehors, il pleut aussi sur le plan.
+
+Le plan se dessine à la souris ou au doigt, sans YAML. Il est enregistré dans ton Home Assistant, sans compte à créer ni serveur extérieur.
 
 | Nuit | Températures | Éditeur |
 |---|---|---|
@@ -64,7 +64,11 @@ type: custom:home-in-motion-card
 <a id="english"></a>
 ## English
 
-Home in Motion draws your home in 3D and animates it from the real state of your devices: laundry tumbling, prints growing, the vacuum driving around, windows tilting, true sunlight and weather. Everything runs locally.
+A Home Assistant integration that draws your home in 3D and keeps it in sync with your devices.
+
+It started as a dashboard for my own flat. When the washing machine runs, you see the drum turn. The vacuum moves from room to room, a tilted window is drawn tilted, and a lamp that's on lights up the space around it. The sun follows its real position, and if it's raining outside, it rains on the plan too.
+
+You draw the plan with a mouse or a finger, no YAML needed. It's stored in your Home Assistant, with no account and no outside server.
 
 **Install** (Home Assistant 2025.1+): in HACS add `https://github.com/jubbakka/HA-home-in-motion` as a custom repository of type *Integration*, download it, restart, then add the **Home in Motion** integration. Without HACS, unzip `home_in_motion.zip` from the [releases](https://github.com/jubbakka/HA-home-in-motion/releases) into `custom_components/home_in_motion`.
 
