@@ -135,8 +135,10 @@ export class Scene {
         f.wallPrims.push({ p: [[P[0] - w[0], P[1] - w[1]], [Q[0] - w[0], Q[1] - w[1]], [Q[0] + w[0], Q[1] + w[1]], [P[0] + w[0], P[1] + w[1]]], z0, z1, c, wall: 1, ...more, join: [i < n - 1, i > 0], at: [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2] });
       }
     };
-    for (const w of M.walls) piece(w.a, w.b, w.u, w.rail ? 50 : THICK, 0, w.rail ? Math.min(650, H) : H, w.rail ? RAIL : WALL, w.rail ? null : { low: H, high: FULL });
-    for (const o of M.openings) if (o.type === "window" || o.type === "french") piece(o.a, o.b, o.u, THICK - 4, 0, o.type === "french" ? 60 : Math.min(380, H), WALL, o.type === "french" ? null : { low: Math.min(380, H), high: 900 });
+    for (const w of M.walls) piece(w.a, w.b, w.u, w.rail ? 50 : THICK, 0, w.rail ? Math.min(650, H) : H, w.rail ? RAIL : WALL, w.rail ? null : { low: w.open ? 0 : H, high: FULL });
+    for (const o of M.openings) if (o.type === "window" || o.type === "french") piece(o.a, o.b, o.u, THICK - 4, 0, o.type === "french" ? 60 : Math.min(380, H), WALL, o.inRoom?.void ? { low: 0, high: o.type === "french" ? 60 : 900 } : o.type === "french" ? null : { low: Math.min(380, H), high: 900 });
+    // An open passage above a void gets a railing.
+    for (const o of M.openings) if (o.type === "passage" && (o.inRoom?.void || o.outRoom?.void)) { const u = o.u[0] < -1e-6 || (Math.abs(o.u[0]) <= 1e-6 && o.u[1] < 0); piece(u ? o.b : o.a, u ? o.a : o.b, u ? [-o.u[0], -o.u[1]] : o.u, 50, 0, Math.min(650, H), RAIL); }
     // Above windows and doors, once the house is closed.
     for (const o of M.openings) if (o.type !== "passage") piece(o.a, o.b, o.u, THICK - 4, LINTEL, FULL, WALL, { lintel: 1 });
     // Stairs of the floor below come out through a hole, with a railing where there is no wall.
@@ -154,6 +156,7 @@ export class Scene {
       for (const [a, b] of rails) { const l = dist(a, b); piece(a, b, [(b[0] - a[0]) / l, (b[1] - a[1]) / l], 40, 0, Math.min(600, H), RAIL); }
       f.holes.push({ id: s.id, steps });
     }
+    f.vaults = M.rooms.filter((r) => r.tall && !r.outdoor && !r.void).map((r) => this._vault(r, M));
     for (const r of M.rooms) {
       r.fl = f;
       r.at = r.label || labelPoint(r.poly); r.grp = M.groupOf(r); r.b = bounds(r.poly);
@@ -167,6 +170,48 @@ export class Scene {
       return o;
     });
     return f;
+  }
+
+  /** A cathedral ceiling, open towards the viewer: the walls above the cut and the line of the roof. */
+  _vault(r, M) {
+    const top = this.storeys[this.storeys.length - 1], R = (this.plan.roof && roofOf(this.plan.roof, top.rooms)) || roofOf({}, [r]), eave = this.H + 700;
+    const mid = R.at(0, 0), across = (p) => (p[0] - mid[0]) * R.v[0] + (p[1] - mid[1]) * R.v[1], along = (p) => (p[0] - mid[0]) * R.u[0] + (p[1] - mid[1]) * R.u[1];
+    const z = (p) => eave + R.top * Math.max(0, 1 - Math.abs(across(p)) / R.W), q = this._out(r), a = q.map(along);
+    const walls = q.map((A, i) => {
+      const B = q[(i + 1) % q.length], l = dist(A, B) || 1, u = [(B[0] - A[0]) / l, (B[1] - A[1]) / l], n = [u[1], -u[0]], m = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2], ca = across(A), cb = across(B), t = ca * cb < 0 ? ca / (ca - cb) : 0;
+      const near = M.roomAt([m[0] + n[0] * 300, m[1] + n[1] * 300]), cut = M.openings.filter((o) => o.type !== "passage" && project(o.mid, A, B).d < 90 && Math.abs(o.u[0] * u[1] - o.u[1] * u[0]) < 0.1).map((o) => [clamp(project(o.a, A, B).t * l, 0, l), clamp(project(o.b, A, B).t * l, 0, l), o.type === "window" || o.type === "french" ? 450 : o.exterior ? 150 : 0]);
+      return { A, B, u, n, m, l, cut, inner: !!near && !near.outdoor, line: t ? [A, [lerp(A[0], B[0], t), lerp(A[1], B[1], t)], B] : [A, B] };
+    }).filter((w) => w.l > 100);
+    return { r, R, z, walls, a0: Math.min(...a), a1: Math.max(...a), c0: Math.min(...q.map(across)), c1: Math.max(...q.map(across)), max: eave + R.top };
+  }
+  /** Walls of the vault that stand behind the room, for this point of view. */
+  _vaultUnits(v, units, { view, right, amb, cl }) {
+    const g = this.g, H = this.H, T = THICK / 2; let mask = 0;
+    v.walls.forEach((w, i) => {
+      if (w.n[0] * view[0] + w.n[1] * view[1] > -0.12) return; mask |= 1 << i;
+      const off = (p, d) => [p[0] + w.n[0] * d, p[1] + w.n[1] * d], ends = [off([w.A[0] - w.u[0] * T, w.A[1] - w.u[1] * T], 0), off([w.B[0] + w.u[0] * T, w.B[1] + w.u[1] * T], 0)], line = [ends[0], ...w.line.slice(1, -1), ends[1]];
+      const side = Math.abs(w.n[0] * right[0] + w.n[1] * right[1]), shade = -(w.n[0] * right[0] + w.n[1] * right[1]) > 0 ? 0.82 - 0.2 * side : 0.82 - 0.1 * side;
+      units.push({ p: [off(ends[0], -T), off(ends[1], -T), off(ends[1], T), off(ends[0], T)], z0: H, z1: v.max, at: w.m, grp: v.r.grp, draw: (P, lit) => {
+        const m = amb + 0.12 + (lit - amb - 0.12) * 0.45, go = (q) => { q.forEach((p, j) => (j ? g.lineTo(...p) : g.moveTo(...p))); g.closePath(); }, up = (p, d) => { const q = off(p, d); return P(q[0], q[1], v.z(p)); }, lo = (p, d, z = H) => { const q = off(p, d); return P(q[0], q[1], z); };
+        g.globalAlpha = (1 - cl) * (w.inner ? 0.5 : 1);
+        for (const e of [[ends[0], -1], [ends[1], 1]]) if ((w.u[0] * view[0] + w.u[1] * view[1]) * e[1] > 0) { g.beginPath(); go([lo(e[0], -T), lo(e[0], T), up(e[0], T), up(e[0], -T)]); g.fillStyle = rgb(WALL, m * 0.7); g.fill(); }
+        g.beginPath(); go([lo(ends[0], -T), ...line.map((p) => up(p, -T)), lo(ends[1], -T)]);
+        for (const [a, b, h] of w.cut) if (h) { const at = (s) => [w.A[0] + w.u[0] * s, w.A[1] + w.u[1] * s]; go([lo(at(a), -T), lo(at(b), -T), lo(at(b), -T, H + h), lo(at(a), -T, H + h)]); }
+        g.fillStyle = rgb(WALL, m * shade); g.fill("evenodd");
+        for (let j = 0; j + 1 < line.length; j++) { g.beginPath(); go([up(line[j], -T), up(line[j + 1], -T), up(line[j + 1], T), up(line[j], T)]); g.fillStyle = rgb(WALL, m * 1.05); g.fill(); }
+      } });
+    });
+    return mask;
+  }
+  /** The timber frame: ridge beam, purlin and rafters on the far side, so that the room stays in view. */
+  _beams(v, P, { view, amb, cl, k }) {
+    const g = this.g, { R, a0, a1, c0, c1 } = v, far = view[0] * R.v[0] + view[1] * R.v[1] > 0 ? -1 : 1, e = far < 0 ? c0 : c1, wood = (m) => rgb([176, 122, 76], (amb + 0.1) * m), pt = (a, c, d = 0) => { const p = R.at(a, c); return P(p[0], p[1], v.z(p) - d); };
+    const beam = (a, b, w, m) => { g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.lineCap = "butt"; g.strokeStyle = wood(m * 0.62); g.lineWidth = Math.max(1.6, w * k * 1.35); g.stroke(); g.strokeStyle = wood(m); g.lineWidth = Math.max(1.1, w * k * 0.8); g.stroke(); };
+    // The room may sit on one side of the ridge only.
+    const ridge = clamp(0, c0, c1), n = Math.max(2, Math.round((a1 - a0) / 1150)); if (Math.abs(e - ridge) < 200) return;
+    g.save(); g.globalAlpha = 1 - cl; beam(pt(a0, (e + ridge) / 2, 130), pt(a1, (e + ridge) / 2, 130), 130, 0.86);
+    for (let i = 0; i <= n; i++) { const a = lerp(a0, a1, i / n); beam(pt(a, e), pt(a, ridge), 130, 0.98); }
+    if (c0 <= 0 && c1 >= 0) beam(pt(a0, 0, 60), pt(a1, 0, 60), 210, 1.08); g.restore();
   }
 
   setHass(hass) { this.hass = hass; if (this.m) this.update(); }
@@ -199,7 +244,7 @@ export class Scene {
     for (const r of M.rooms) {
       const h = this.heat === "h", t = h ? fmt(r.hum, 0) : fmt(r.temp, 1);
       r.elb.textContent = r.name || ""; if (t) el("", r.elb, "b").textContent = t + (h ? " %" : "°");
-      r.elb.style.display = r.name || t ? "" : "none";
+      r.elb.style.display = (r.name || t) && !r.void ? "" : "none";
     }
     let alarm = false;
     for (const o of this.items) {
@@ -341,7 +386,7 @@ export class Scene {
     // From the top floor down: what a floor hides cannot be touched.
     for (const f of [...this.floors].reverse()) {
       if (f.gone) continue; const o = this._hitOn(f, x, y); if (o) return o;
-      if (this.floors.length > 1) { const p = f.unP(x, y); if (f.m.rooms.some((r) => inside(p, r.poly))) return null; }
+      if (this.floors.length > 1) { const p = f.unP(x, y); if (f.m.rooms.some((r) => !r.void && inside(p, r.poly))) return null; }
     }
     return null;
   }
@@ -396,7 +441,7 @@ export class Scene {
       const fit = (a) => { const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)), q = (s * bw + c * bh) * Math.sin(this.pitch); return Math.min(w / (c * bw + s * bh), (h - 90) / (N * (q + 1500 * Math.cos(this.pitch)))); };
       this.yaw = N > 1 ? (fit(turn[0]) >= fit(turn[1]) ? turn[0] : turn[1]) : bw > bh === w > h ? turn[0] : turn[1]; }
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), sp = Math.sin(this.pitch), cp = Math.cos(this.pitch);
-    const bw = b.x1 - b.x0 + 500, bh = b.y1 - b.y0 + 500, ew = Math.abs(c) * bw + Math.abs(s) * bh, eh = (Math.abs(s) * bw + Math.abs(c) * bh) * sp + (H + 450) * cp;
+    const bw = b.x1 - b.x0 + 500, bh = b.y1 - b.y0 + 500, ew = Math.abs(c) * bw + Math.abs(s) * bh, eh = (Math.abs(s) * bw + Math.abs(c) * bh) * sp + (H + 450) * cp + this._extra(foc) * cp;
     // Floors are pulled apart on the screen, so that none hides the one below, from any angle.
     const X = this.roof ? FL[N - 1].m.box : M.box, deep = (Math.abs(s) * (X.x1 - X.x0) + Math.abs(c) * (X.y1 - X.y0)) * sp;
     const gap = N > 1 ? (deep + (H + 450) * cp) * (0.72 + 0.36 * sp ** 4) : 0;
@@ -470,7 +515,7 @@ export class Scene {
     const { g, S, H } = this, { m: M, items, P } = f;
     const floor = () => g.setTransform(dp * k * c, -dp * k * s * sp, dp * k * s, dp * k * c * sp, dp * (cx - (ox * c + oy * s) * k), dp * (cy + f.dy + (ox * s - oy * c) * sp * k));
     const path = (p) => { p.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath(); };
-    const clipTo = (fn) => { g.beginPath(); M.rooms.filter(fn).forEach((r) => path(r.poly)); g.clip(); };
+    const clipTo = (fn) => { g.beginPath(); M.rooms.filter((r) => !r.void && fn(r)).forEach((r) => path(r.poly)); g.clip(); };
     const heat = this.heat;
 
     // Eased activity of every object
@@ -487,19 +532,19 @@ export class Scene {
     if (f.gone) return this._labels(f, foc);
     // Shadow under the building
     floor(); g.save(); if (f.i) g.globalAlpha = 0.55 * (1 - cl); if (bright > 0) g.translate(sd[0] * 560, sd[1] * 560); else g.translate(s * 380, c * 380);
-    g.beginPath(); M.rooms.forEach((r) => path(this._out(r))); g.fillStyle = `rgba(0,0,0,${0.24 + 0.14 * bright})`; g.fill("nonzero"); g.restore();
+    g.beginPath(); M.rooms.forEach((r) => r.void || path(this._out(r))); g.fillStyle = `rgba(0,0,0,${0.24 + 0.14 * bright})`; g.fill("nonzero"); g.restore();
 
     // Edge of the slab, when floors are pulled apart
     if ((this.floors.length > 1 || this.roof) && !(f.i && cl > 0.5)) {
       g.setTransform(dp, 0, 0, dp, 0, 0);
-      for (const r of M.rooms) { const q = this._out(r); q.forEach((a, i) => { const b = q[(i + 1) % q.length], l = dist(a, b) || 1, n = [(b[1] - a[1]) / l, (a[0] - b[0]) / l]; if (n[0] * view[0] + n[1] * view[1] <= 0) return; g.beginPath(); path([P(...a, 0), P(...b, 0), P(...b, -SLAB), P(...a, -SLAB)]); g.fillStyle = g.strokeStyle = rgb([176, 172, 166], amb * (0.9 - 0.25 * Math.abs(n[0] * right[0] + n[1] * right[1]))); g.lineWidth = 0.6; g.fill(); g.stroke(); }); }
+      for (const r of M.rooms) { if (r.void) continue; const q = this._out(r); q.forEach((a, i) => { const b = q[(i + 1) % q.length], l = dist(a, b) || 1, n = [(b[1] - a[1]) / l, (a[0] - b[0]) / l]; if (n[0] * view[0] + n[1] * view[1] <= 0) return; g.beginPath(); path([P(...a, 0), P(...b, 0), P(...b, -SLAB), P(...a, -SLAB)]); g.fillStyle = g.strokeStyle = rgb([176, 172, 166], amb * (0.9 - 0.25 * Math.abs(n[0] * right[0] + n[1] * right[1]))); g.lineWidth = 0.6; g.fill(); g.stroke(); }); }
       floor();
     }
 
     // Floors
     const F0 = (r) => FLOORS[r.floor] || (r.outdoor ? FLOORS.concrete : FLOORS.wood);
     for (const r of M.rooms) {
-      const { x0, y0, x1, y1 } = r.b, f = r.floor || (r.outdoor ? "concrete" : "wood");
+      if (r.void) continue; const { x0, y0, x1, y1 } = r.b, f = r.floor || (r.outdoor ? "concrete" : "wood");
       g.save(); g.beginPath(); path(r.poly); g.fillStyle = F0(r); g.fill(); g.clip(); g.lineWidth = 14; g.strokeStyle = "rgba(40,20,5,.2)"; g.beginPath();
       if (f === "wood" || f === "deck") { if (x1 - x0 > y1 - y0) for (let y = y0; y < y1; y += 190) { g.moveTo(x0, y); g.lineTo(x1, y); } else for (let x = x0; x < x1; x += 190) { g.moveTo(x, y0); g.lineTo(x, y1); } }
       else if (f === "tiles" || f === "concrete") { const q = f === "tiles" ? 450 : 900; for (let x = x0; x < x1; x += q) { g.moveTo(x, y0); g.lineTo(x, y1); } for (let y = y0; y < y1; y += q) { g.moveTo(x0, y); g.lineTo(x1, y); } }
@@ -561,7 +606,7 @@ export class Scene {
     g.setTransform(dp, 0, 0, dp, 0, 0);
 
     // Upright shapes, far to near
-    const rise = this.floors[f.i + 1] ? SLAB * cl : 0, slant = Math.cos((Math.max(0, el0) * Math.PI) / 180), units = f.wallPrims.filter((u) => !u.lintel || wallH > LINTEL + 5);
+    const rise = this.floors[f.i + 1] ? SLAB * cl : 0, slant = Math.cos((Math.max(0, el0) * Math.PI) / 180), grown = f.wallPrims.filter((u) => (!u.lintel || wallH > LINTEL + 5) && (u.low !== 0 || cl > 0.01)), units = grown;
     for (const u of units) { if (u.lintel) u.z1 = wallH + rise; else if (u.high) u.z1 = lerp(u.low, u.high, cl) + (u.high === FULL ? rise : 0); }
     for (const o of items) {
       if (!o.shown || !o.def.parts) continue;
@@ -571,9 +616,10 @@ export class Scene {
       units.push({ p: o.foot, z0, z1, item: o, list });
     }
     // From outside at night, windows show which rooms are lit.
-    for (const o of M.openings) { o.night = cl * (1 - clamp((el0 + 6) / 12, 0, 1)); o.warm = o.exterior && o.night && o.inRoom ? lampOn.reduce((a, l) => (l.grp === o.inRoom.grp ? Math.max(a, l.v1) : a), 0) : 0; this._openingUnits(o, units, cl); }
+    for (const o of M.openings) { o.night = cl * (1 - clamp((el0 + 6) / 12, 0, 1)); o.warm = o.exterior && o.night && o.inRoom ? lampOn.reduce((a, l) => (l.grp === o.inRoom.grp ? Math.max(a, l.v1) : a), 0) : 0; if (o.inRoom?.void) { if (cl < 0.25) continue; if (o.night) o.warm = (this.floors[f.i - 1]?.lamps || []).reduce((a, l) => (M.roomAt([l.x, l.y])?.void ? Math.max(a, l.v1 || 0) : a), 0); } this._openingUnits(o, units, cl); }
+    let backs = ""; if (cl < 0.99) for (const v of f.vaults) backs += `|${this._vaultUnits(v, units, { view, right, amb, cl })}`;
     // The order only depends on the angle, unless something moves.
-    const key = `${this.yaw.toFixed(2)}|${cl}|${units.length}|${this.moving || items.some((o) => o.live) ? T : ""}`;
+    const key = `${this.yaw.toFixed(2)}|${cl}${backs}|${units.length}|${this.moving || items.some((o) => o.live) ? T : ""}`;
     let list = units;
     if (f.order?.key === key) list = f.order.ix.map((i) => units[i]);
     else { units.forEach((u, i) => (u.ix = i)); list = paintOrder(units, view, right); f.order = { key, ix: list.map((u) => u.ix) }; }
@@ -593,6 +639,8 @@ export class Scene {
     }
     if (!heat) for (const o of items) if (o.shown && !o.def.parts && !o.def.flat && o.def.fx) { g.save(); o.def.fx(g, ctxOf(o)); g.restore(); }
 
+    if (cl < 0.99) for (const v of f.vaults) this._beams(v, P, { view, amb, cl, k });
+
     // Alarm: the room flashes
     for (const o of items) if (o.def.alarm && o.v1 > 0.01 && o.room) { floor(); g.beginPath(); path(o.room.poly); g.fillStyle = `rgba(${o.def.alarm.join()},${o.v1 * (0.3 + 0.25 * Math.sin(T * 6))})`; g.fill(); g.setTransform(dp, 0, 0, dp, 0, 0); this.busy = true; }
 
@@ -610,6 +658,9 @@ export class Scene {
     const top = (o) => (o.def.z ?? (o.def.parts ? (o.topZ ??= o.def.parts({ ...o, on: 0 }).reduce((a, p) => Math.max(a, p.z1), 0)) + 330 : 400));
     for (const o of items) if (o.eic) put(o.eic, o.live ? o.live[0] : o.x, o.live ? o.live[1] : o.y, top(o), q);
   }
+
+  /** Height to add to the framing for a cathedral ceiling. */
+  _extra(foc) { const v = this.floors.flatMap((f) => f.vaults).filter((q) => !foc || q.r === foc); return v.length && (foc || (this.floors.length === 1 && !this.shut)) ? Math.max(...v.map((q) => q.max)) - this.H - 450 : 0; }
 
   _out(r) {
     if (r.out) return r.out;

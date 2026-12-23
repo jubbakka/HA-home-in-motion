@@ -168,9 +168,11 @@ export class Editor {
     const g = L.bg, im = this.images[L.id]; if (g && im) o.push(`<image href="${esc(im)}" x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" opacity="${g.op ?? 0.6}" preserveAspectRatio="none"/>`);
     const step = s > 0.045 ? 500 : 1000; o.push(`<defs><pattern id="gd" width="${step}" height="${step}" patternUnits="userSpaceOnUse"><path d="M${step} 0H0V${step}" fill="none" stroke="${ink}" stroke-opacity=".09" stroke-width="${px}"/></pattern></defs><rect x="${x}" y="${y}" width="${w * px}" height="${h * px}" fill="url(#gd)"/>`);
     const P = (a) => a.map((q) => q.map((n) => Math.round(n)).join()).join(" "), sel = this.get(this.sel), trans = im && g ? 0.45 : 0.92;
-    for (const r of L.rooms) o.push(`<polygon points="${P(r.poly)}" fill="${TINT[r.floor] || (r.outdoor ? TINT.concrete : TINT.wood)}" fill-opacity="${trans}" ${sel === r ? `stroke="${acc}" stroke-width="${6 * px}"` : ""}/>`);
+    for (const r of L.rooms) o.push(`<polygon points="${P(r.poly)}" fill="${TINT[r.floor] || (r.outdoor ? TINT.concrete : TINT.wood)}" fill-opacity="${r.void ? 0.12 : trans}" ${sel === r ? `stroke="${acc}" stroke-width="${6 * px}"` : ""}/>`);
     const cut = compile({ rooms: L.rooms, openings: L.openings, items: [] });
     for (const q of cut.walls) o.push(`<path d="M${q.a.join()}L${q.b.join()}" stroke="${q.rail ? "#8793a3" : "#3c4250"}" stroke-width="${q.rail ? 50 : 130}" stroke-linecap="square"/>`);
+    // A void is crossed out, as on an architect's plan.
+    for (const r of L.rooms) if (r.void) { const b = bounds(r.poly); o.push(`<path d="M${b.x0},${b.y0}L${b.x1},${b.y1}M${b.x1},${b.y0}L${b.x0},${b.y1}" stroke="${ink}" stroke-opacity=".35" stroke-width="${1.5 * px}" stroke-dasharray="${8 * px} ${6 * px}"/>`); }
     // Dashed: the neighbouring floor, and the stairs that come up from below.
     if (this.guide) {
       for (const r of this.guide.rooms) o.push(`<polygon points="${P(r.poly)}" fill="none" stroke="${acc}" stroke-opacity=".75" stroke-width="${2 * px}" stroke-dasharray="${7 * px} ${5 * px}"/>`);
@@ -353,6 +355,7 @@ export class Editor {
     const n = this.text(tr("name"), r.name, (v) => (r.name = v)); if (/^(Pièce|Room) \d+$/.test(r.name) && !this.sm) setTimeout(() => n.select?.(), 60);
     this.choice(tr("floor"), r.floor || "wood", ["wood", "tiles", "carpet", "concrete", "deck", "grass"].map((k) => [k, tr(k)]), (v) => (r.floor = v));
     this.check(tr("outdoor"), r.outdoor, (v) => (r.outdoor = v)); if (r.outdoor) this.check(tr("covered"), r.covered, (v) => (r.covered = v));
+    if (!r.outdoor && !r.void) this.check(tr("tall"), r.tall, (v) => (r.tall = v || undefined)); if (!r.outdoor && !r.tall && this.levelIx) this.check(tr("voidRoom"), r.void, (v) => (r.void = v || undefined)); if (r.void) mk("p", "mu", this.in, tr("voidHelp"));
     const A = Object.values(this.hass.areas || {}).sort((a, b) => a.name.localeCompare(b.name));
     if (A.length) { this.choice(tr("area"), r.area || "", [["", tr("none")], ...A.map((a) => [a.area_id, a.name])], (v) => { r.area = v || undefined; if (v) this._linkArea(r, A.find((a) => a.area_id === v)); }); if (r.area) this.button(tr("addArea"), () => this._fillArea(r), "p", "mdi:auto-fix"); }
     this.pick(tr("tempEntity"), r.temp, ["sensor"], "temperature", (v) => (r.temp = v)); this.pick(tr("humEntity"), r.hum, ["sensor"], "humidity", (v) => (r.hum = v)); this.pick(tr("motionEntity"), r.motion, ["binary_sensor"], "motion", (v) => (r.motion = v));
@@ -427,7 +430,7 @@ export class Editor {
     const r = mk("input", "", this.field(tr("wallHeight"))); r.type = "range"; r.min = 300; r.max = 2400; r.step = 50; r.value = P.wall || 1050; r.onchange = () => this.edit(() => (P.wall = +r.value), true);
     mk("h3", "", this.in, tr("levels")); [...P.levels.keys()].reverse().forEach((i) => { const l = P.levels[i], b = this.button(l.name, () => this.goLevel(i), i === this.levelIx ? "p" : ""); b.style.justifyContent = "flex-start"; }); this.text(tr("name"), this.level.name, (v) => (this.level.name = v || tr("level")), { keep: false });
     const fresh = (name) => ({ id: uid(), name, rooms: [], openings: [], items: [] }), G = this.guide;
-    if (G && !this.level.rooms.length) this.button(tr("copyWalls"), () => { this.edit(() => { this.level.rooms = G.rooms.filter((r) => !r.outdoor).map((r, n) => ({ id: uid(), name: `${tr("newRoom")} ${n + 1}`, floor: r.floor || "wood", poly: r.poly.map((q) => [...q]) })); }); this.fit(); }, "p", "mdi:content-copy");
+    if (G && !this.level.rooms.length) this.button(tr("copyWalls"), () => { this.edit(() => { this.level.rooms = G.rooms.filter((r) => !r.outdoor).map((r, n) => ({ id: uid(), name: `${tr("newRoom")} ${n + 1}`, floor: r.floor || "wood", poly: r.poly.map((q) => [...q]), ...(r.tall && this.guide === this.plan.levels[this.levelIx - 1] ? { void: true } : {}) })); }); this.fit(); }, "p", "mdi:content-copy");
     if (G && this.level.rooms.length) this.button(tr("moveLevel"), () => { this.setTool("floormove"); this.help(tr("helpMoveLevel")); }, "", "mdi:cursor-move");
     this.button(tr("addLevel"), () => { this.edit(() => { P.levels.splice(this.levelIx + 1, 0, fresh(`${tr("level")} ${this.levelIx + 1}`)); this.levelIx++; }); this.fit(); }, "", "mdi:layers-plus");
     this.button(tr("addBelow"), () => { this.edit(() => { P.levels.splice(this.levelIx, 0, fresh(this.levelIx ? tr("level") : tr("basement"))); }); this.fit(); }, "", "mdi:layers-plus"); if (P.levels.length > 1) this.button(tr("delLevel"), async () => { if (await this.confirm(`${tr("delLevel")} (${this.level.name})`)) { this.edit(() => { P.levels.splice(this.levelIx, 1); this.levelIx = Math.max(0, this.levelIx - 1); }); this.fit(); } }, "d");
