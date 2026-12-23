@@ -1,5 +1,19 @@
 # Notes de version / Release notes
 
+## 0.5.0
+
+- Ta maison peut avoir un toit. La vue « Maison » la montre fermée, et le toit s'efface quand tu regardes l'intérieur.
+- Tu peux poser des panneaux solaires dessus et les relier à tes capteurs pour voir leur production.
+- La pente, le débord, la couleur et la cheminée se règlent dans « Toit et panneaux solaires ».
+- Nouvel objet : la batterie de maison, avec sa charge et sa puissance.
+
+**English**
+
+- Your home can have a roof. The "House" view shows it closed, and the roof fades away when you look inside.
+- You can put solar panels on it and link them to your sensors to see what they produce.
+- The slope, overhang, colour and chimney are set under "Roof and solar panels".
+- New object: the home battery, with its charge and power.
+
 ## 0.4.0
 
 - Ton plan peut avoir plusieurs étages. La vue 3D les empile, ou en montre un seul quand tu touches son nom.

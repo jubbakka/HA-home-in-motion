@@ -1,5 +1,6 @@
 // Plan editor: rooms, openings and objects on a zoomable drawing board.
 import { compile, wallLines, nearestWall, project, frame, dist, clamp, uid, bounds, inside, area, centroid } from "./geometry.js";
+import { roofOf, TILES } from "./roof.js";
 import { STAIRS, stairSteps, PENDANT, pendantLamps, CATALOG, GROUPS, guessType } from "./items.js";
 import { Scene } from "./engine.js";
 import { tr, nm } from "./i18n.js";
@@ -66,15 +67,15 @@ export class Editor {
   /** Switch between the flat plan and the 3D view; objects can be edited in both. */
   set3d(on, cam) {
     if (!!on === !!this.scene) return; const drop = () => { this.scene.destroy(); this.box3.remove(); this.scene = this._j = null; };
-    if (!on) { drop(); this.setTool(this.tool === "place" ? "object" : this.tool); }
+    if (!on) { drop(); this.setTool(this.tool === "place" ? "object" : this.tool === "roof" ? "settings" : this.tool); }
     else {
-      if (!["select", "object", "settings"].includes(this.tool)) this.setTool("select");
+      if (!["select", "object", "settings", "roof"].includes(this.tool)) this.setTool("select");
       this.box3 = mk("div", "v3", this.bd); const s = (this.scene = new Scene(this.box3)); s.el.classList.add("edt"); if (cam) Object.assign(s, cam);
       let base; const show = () => { if (!this._rf) this._rf = requestAnimationFrame(() => { this._rf = 0; this.render(); }); };
       s.onLevel = (i) => this.goLevel(i);
       s.edit = {
-        tap: (p, id) => { if (this.tool === "place" && this.ghost) { if (p) this._tap(p); return; } const n = id ? { kind: "item", id } : null; if (this.tool !== "select") this.setTool("select"); this.sel = n; this.render(); this.inspect(true); },
-        room: (id) => { if (this.tool !== "select") this.setTool("select"); this.sel = { kind: "room", id }; this.render(); this.inspect(true); },
+        tap: (p, id) => { if (this.tool === "roof") return; if (this.tool === "place" && this.ghost) { if (p) this._tap(p); return; } const n = id ? { kind: "item", id } : null; if (this.tool !== "select") this.setTool("select"); this.sel = n; this.render(); this.inspect(true); },
+        room: (id) => { if (this.tool === "roof") return; if (this.tool !== "select") this.setTool("select"); this.sel = { kind: "room", id }; this.render(); this.inspect(true); },
         grab: () => { this.mark(); const i = this.get(this.sel); base = [i.x, i.y]; if (this.sm) this.inspect(false); },
         move: (dx, dy) => { const i = this.get(this.sel); if (!i) return; i.x = Math.round((base[0] + dx) / 10) * 10; i.y = Math.round((base[1] + dy) / 10) * 10; this._stick(i, false); show(); },
         drop: () => this.commit(),
@@ -85,6 +86,7 @@ export class Editor {
   }
   _sync() {
     const s = this.scene, j = JSON.stringify(this.plan); s.sel = this.sel?.kind === "item" ? this.sel.id : null; s.selRoom = this.sel?.kind === "room" ? this.sel.id : null;
+    const house = this.tool === "roof" && !!this.plan.roof; if (house !== s.shut) { s.shut = house; s.yaw = null; this._j = null; }
     if (j !== this._j || s.levelIx !== this.levelIx) { this._j = j; s.levelIx = this.levelIx; s.setPlan(cleanPlan(JSON.parse(j))); }
     if (this.tool === "select") this.help(this.sel ? "" : tr("help3d")); s.kick();
   }
@@ -92,7 +94,7 @@ export class Editor {
   get level() { return this.plan.levels[this.levelIx]; }
   /** The floor used as a guide: the one below, or above for the lowest. */
   get guide() { const L = this.plan.levels, has = (l) => (l?.rooms.length ? l : null); return has(L[this.levelIx - 1]) || has(L[this.levelIx + 1]); }
-  goLevel(i) { this.levelIx = i; this.sel = this.draft = this.ghost = null; if (["place", "calib", "scale", "picmove", "floormove"].includes(this.tool)) this.setTool("select"); this.scene ? this.render() : this.fit(); this.inspect(); }
+  goLevel(i) { if (this.tool === "roof") this.setTool("select"); this.levelIx = i; this.sel = this.draft = this.ghost = null; if (["place", "calib", "scale", "picmove", "floormove"].includes(this.tool)) this.setTool("select"); this.scene ? this.render() : this.fit(); this.inspect(); }
   _floors() {
     const L = this.plan.levels, k = L.length > 1 ? `${this.levelIx}|${L.map((l) => l.name).join("|")}` : ""; if (k === this._fk) return; this._fk = k; this.fl.textContent = "";
     if (k) L.forEach((l, i) => { mk("button", i === this.levelIx ? "on" : "", this.fl, l.name).onclick = () => this.goLevel(i); });
@@ -129,7 +131,7 @@ export class Editor {
     this.setTool("select");
   }
   setTool(k) {
-    if (this.scene && !["select", "object", "place", "settings"].includes(k)) this.set3d(false);
+    if (this.scene && !["select", "object", "place", "settings", "roof"].includes(k)) this.set3d(false);
     this.tool = k; this.draft = null; this.ghost = null; if (k !== "select") this.sel = null;
     for (const n in this.btn) this.btn[n].classList.toggle("on", n === k);
     const h = { select: "helpSelect", rect: "helpRect", poly: "helpPoly", door: "helpOpening", window: "helpOpening", french: "helpOpening", garage: "helpOpening", passage: "helpPassage", scale: "helpScale" }[k];
@@ -330,9 +332,9 @@ export class Editor {
 
   // ------------------------------------------------------------- inspector
   inspect(open) {
-    const I = this.in, s = this.get(this.sel), top = `${this.tool}${this.sel?.id}`; I.textContent = ""; if (top !== this._top) { this._top = top; I.scrollTop = 0; } const p = ["object", "picture", "settings"].includes(this.tool);
+    const I = this.in, s = this.get(this.sel), top = `${this.tool}${this.sel?.id}`; I.textContent = ""; if (top !== this._top) { this._top = top; I.scrollTop = 0; } const p = ["object", "picture", "settings", "roof"].includes(this.tool);
     I.classList.toggle("open", !!(p || (s && open !== false)));
-    if (this.tool === "object") return this._catalog(); if (["picture", "scale", "picmove"].includes(this.tool)) return this._picture(); if (this.tool === "settings") return this._settings();
+    if (this.tool === "object") return this._catalog(); if (["picture", "scale", "picmove"].includes(this.tool)) return this._picture(); if (this.tool === "settings") return this._settings(); if (this.tool === "roof") return this._roof();
     if (!s) { if (!this.sm) { mk("h2", "", I, this.level.name); mk("p", "mu", I, tr("helpSelect")); } return; }
     ({ room: () => this._room(s), opening: () => this._opening(s), item: () => this._item(s) })[this.sel.kind]();
   }
@@ -420,11 +422,42 @@ export class Editor {
   async _rotatePic() { const L = this.level, im = new Image(); im.src = this.images[L.id]; await im.decode(); const c = mk("canvas"); c.width = im.height; c.height = im.width; const g = c.getContext("2d"); g.translate(c.width, 0); g.rotate(Math.PI / 2); g.drawImage(im, 0, 0); const d = c.toDataURL("image/jpeg", 0.85); this.images[L.id] = d; this.onImage(L.id, d); this.edit(() => { const b = L.bg; [b.w, b.h] = [b.h, b.w]; }); }
   async _scale(p) { const l = dist(p[0], p[1]), v = await this.ask(tr("scaleAsk"), ""); this.draft = null; const cm = parseFloat(String(v ?? "").replace(",", ".")); if (cm > 0 && l > 1) { const f = (cm * 10) / l; this.edit(() => { const b = this.level.bg; b.x = p[0][0] + (b.x - p[0][0]) * f; b.y = p[0][1] + (b.y - p[0][1]) * f; b.w *= f; b.h *= f; b.ok = 1; }); this.setTool(this.level.rooms.length ? "picture" : "rect"); this.fit(); } else this.setTool("picture"); }
 
+  // ------------------------------------------------------------------ roof
+  /** Rooms the roof stands on: those of the highest floor that has any. */
+  get under() { const L = this.plan.levels.filter((l) => l.rooms.length); return L.length ? L[L.length - 1].rooms : []; }
+  _openRoof() { if (!this.under.some((r) => !r.outdoor)) return this.toast(tr("roofNeedsRoom")); this.set3d(true); this.sel = null; this.setTool("roof"); }
+  _roof() {
+    this.title(tr("roofSolar"), "mdi:solar-power-variant"); const P = this.plan, f = P.roof;
+    if (!f) { mk("p", "mu", this.in, tr("roofHelp")); this.button(tr("addRoof"), () => this.edit(() => (P.roof = { tilt: 33, solar: [{ side: this._sunny(), cols: 6, rows: 2 }] })), "p", "mdi:home-roof"); return; }
+    const R = roofOf(f, this.under); if (!R) return;
+    const num = (label, v, set, parent) => this.text(label, v, set, { type: "number", keep: false, parent }), t = mk("div", "two", this.in);
+    num(tr("roofTilt"), f.tilt ?? 33, (v) => (f.tilt = clamp(Math.round(v), 5, 60)), t); num(tr("roofOver"), Math.round((f.over ?? 450) / 10), (v) => (f.over = clamp(Math.round(v) * 10, 0, 1500)), t);
+    this.choice(tr("ridge"), R.alongX ? "x" : "y", [["x", tr("ridgeX")], ["y", tr("ridgeY")]], (v) => (f.ridge = v));
+    const cf = this.field(tr("color")), c = mk("input", "", cf); c.type = "color"; c.value = f.rgb ? `#${f.rgb.map((n) => n.toString(16).padStart(2, "0")).join("")}` : TILES; c.onchange = () => this.edit(() => (f.rgb = [1, 3, 5].map((i) => parseInt(c.value.slice(i, i + 2), 16))));
+    const sides = [1, -1].map((s) => [String(s), this._facing(R, s)]);
+    this.check(tr("chimney"), f.chimney, (v) => { if (v) f.chimney = { at: Math.round(-R.L * 0.6), side: -1 }; else delete f.chimney; });
+    if (f.chimney) { const q = mk("div", "two", this.in); this.choice(tr("roofSide"), String(f.chimney.side), sides, (v) => (f.chimney.side = +v), q); num(tr("shift"), Math.round(f.chimney.at / 10), (v) => (f.chimney.at = clamp(Math.round(v) * 10, -Math.round(R.L), Math.round(R.L))), q); }
+    (f.solar ||= []).forEach((s, i) => {
+      const a = R.arrays[i]; mk("h3", "", this.in, f.solar.length > 1 ? `${tr("solar")} ${i + 1}` : tr("solar")); this.choice(tr("roofSide"), String(a.side), sides, (v) => (s.side = +v)); const q = mk("div", "two", this.in);
+      num(tr("perRow"), a.cols, (v) => (s.cols = clamp(Math.round(v), 1, R.maxC)), q); num(tr("rows"), a.rows, (v) => (s.rows = clamp(Math.round(v), 1, R.maxR)), q); num(tr("shift"), Math.round((s.at || 0) / 10), (v) => (s.at = Math.round(v) * 10), q); this.text(tr("fromRidge"), s.from == null ? "" : Math.round(s.from / 10), (v) => { if (v == null) delete s.from; else s.from = Math.max(0, Math.round(v) * 10); }, { type: "number", empty: 1, keep: false, ph: Math.round(a.d0 / 10), parent: q });
+      this.pick(tr("pvPower"), s.power, ["sensor"], "power", (v) => (s.power = v)); this.pick(tr("pvToday"), s.today, ["sensor"], "energy", (v) => (s.today = v));
+      this.text(tr("pvPeak"), s.peak, (v) => { if (v > 0) s.peak = v; else delete s.peak; }, { type: "number", empty: 1, keep: false, ph: a.cols * a.rows * 425 });
+      this.button(tr("delPanels"), () => this.edit(() => f.solar.splice(i, 1)), "d", "mdi:delete-outline");
+    });
+    this.button(tr("addPanels"), () => this.edit(() => { const used = f.solar.map((s) => s.side); f.solar.push({ side: used.includes(this._sunny()) ? -this._sunny() : this._sunny(), cols: 6, rows: 2 }); }), "p", "mdi:solar-panel-large");
+    mk("p", "mu", this.in, tr("batteryHelp")); this.button(tr("delRoof"), () => this.edit(() => delete P.roof), "d", "mdi:delete-outline");
+  }
+  /** Compass bearing a side of the roof looks at. */
+  _bearing(R, side) { const a = (Math.atan2(R.v[0] * side, -R.v[1] * side) * 180) / Math.PI + (this.plan.north || 0); return ((Math.round(a) % 360) + 360) % 360; }
+  _facing(R, side) { const b = this._bearing(R, side); return `${tr("compass").split(",")[Math.round(b / 45) % 8]} (${b}°)`; }
+  _sunny() { const R = roofOf(this.plan.roof || {}, this.under), off = (s) => Math.abs(this._bearing(R, s) - 180); return off(1) <= off(-1) ? 1 : -1; }
+
   // -------------------------------------------------------------- settings
   _settings() {
     this.title(tr("settings"), "mdi:cog-outline"); const P = this.plan; this.text(tr("planName"), P.name, (v) => (P.name = v)); this.text(tr("north"), P.north ?? 0, (v) => (P.north = ((v % 360) + 360) % 360), { type: "number" }); mk("p", "mu", this.in, tr("northHelp"));
     this.pick(tr("weather"), P.weather, ["weather"], null, (v) => (P.weather = v)); mk("h3", "", this.in, tr("people")); for (const id of Object.keys(this.hass.states).filter((i) => i.startsWith("person."))) this.check(this.hass.states[id].attributes.friendly_name || id, (P.people || []).includes(id), (v) => { P.people = (P.people || []).filter((q) => q !== id); if (v) P.people.push(id); });
     const r = mk("input", "", this.field(tr("wallHeight"))); r.type = "range"; r.min = 300; r.max = 2400; r.step = 50; r.value = P.wall || 1050; r.onchange = () => this.edit(() => (P.wall = +r.value), true);
+    mk("h3", "", this.in, tr("roof")); this.button(tr("roofSolar"), () => this._openRoof(), "", "mdi:solar-power-variant");
     mk("h3", "", this.in, tr("levels")); [...P.levels.keys()].reverse().forEach((i) => { const l = P.levels[i], b = this.button(l.name, () => this.goLevel(i), i === this.levelIx ? "p" : ""); b.style.justifyContent = "flex-start"; }); this.text(tr("name"), this.level.name, (v) => (this.level.name = v || tr("level")), { keep: false });
     const fresh = (name) => ({ id: uid(), name, rooms: [], openings: [], items: [] }), G = this.guide;
     if (G && !this.level.rooms.length) this.button(tr("copyWalls"), () => { this.edit(() => { this.level.rooms = G.rooms.filter((r) => !r.outdoor).map((r, n) => ({ id: uid(), name: `${tr("newRoom")} ${n + 1}`, floor: r.floor || "wood", poly: r.poly.map((q) => [...q]) })); }); this.fit(); }, "p", "mdi:content-copy");
@@ -475,5 +508,7 @@ export function robotMaps(hass) {
 export function cleanPlan(p) {
   if (!p || !Array.isArray(p.levels) || !p.levels.length) throw new Error("plan"); const num = (v) => typeof v === "number" && isFinite(v), pt = (q) => Array.isArray(q) && num(q[0]) && num(q[1]);
   const out = { version: 1, name: String(p.name || ""), north: num(p.north) ? p.north : 0, wall: num(p.wall) ? clamp(p.wall, 300, 2400) : 1050, weather: p.weather, people: Array.isArray(p.people) ? p.people.map(String) : [] };
+  if (p.roof && typeof p.roof === "object") { const f = p.roof, k = {}; for (const n of ["tilt", "over", "yaw"]) if (num(f[n])) k[n] = f[n]; if (["x", "y"].includes(f.ridge)) k.ridge = f.ridge; if (Array.isArray(f.rgb) && f.rgb.length === 3 && f.rgb.every(num)) k.rgb = f.rgb; if (num(f.chimney?.at)) k.chimney = { at: f.chimney.at, side: f.chimney.side === 1 ? 1 : -1 };
+    k.solar = (Array.isArray(f.solar) ? f.solar : []).filter((s) => s && typeof s === "object").map((s) => { const o = { side: s.side === -1 ? -1 : 1 }; for (const n of ["cols", "rows", "at", "from", "peak"]) if (num(s[n])) o[n] = s[n]; for (const n of ["power", "today"]) if (s[n]) o[n] = String(s[n]); return o; }); out.roof = k; }
   out.levels = p.levels.map((l) => ({ id: String(l.id || uid()), name: String(l.name || tr("level")), ...(l.bg && num(l.bg.w) ? { bg: l.bg } : {}), ...(Array.isArray(l.robot) && l.robot.length === 6 && l.robot.every(num) ? { robot: l.robot } : {}), rooms: (l.rooms || []).filter((r) => Array.isArray(r.poly) && r.poly.length > 2 && r.poly.every(pt)).map((r) => ({ ...r, id: String(r.id || uid()) })), openings: (l.openings || []).filter((o) => pt(o.a) && pt(o.b)).map((o) => ({ ...o, id: String(o.id || uid()) })), items: (l.items || []).filter((i) => CATALOG[i.type] && num(i.x) && num(i.y)).map((i) => ({ ...i, id: String(i.id || uid()) })) })); return out;
 }
