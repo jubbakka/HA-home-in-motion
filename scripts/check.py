@@ -1,0 +1,43 @@
+"""Quick checks that need nothing but Python: JSON, syntax, translations, version."""
+import ast
+import json
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SRC = ROOT / "custom_components" / "home_in_motion"
+errors = []
+
+
+def keys(value, prefix=""):
+    if isinstance(value, dict):
+        return {k for name, v in value.items() for k in keys(v, f"{prefix}.{name}")}
+    return {prefix}
+
+
+for path in [ROOT / "hacs.json", *SRC.rglob("*.json")]:
+    try:
+        json.loads(path.read_text("utf-8"))
+    except ValueError as err:
+        errors.append(f"{path.relative_to(ROOT)}: {err}")
+for path in SRC.rglob("*.py"):
+    try:
+        ast.parse(path.read_text("utf-8"))
+    except SyntaxError as err:
+        errors.append(f"{path.relative_to(ROOT)}: {err}")
+
+if not errors:
+    expected = keys(json.loads((SRC / "strings.json").read_text("utf-8")))
+    for path in (SRC / "translations").glob("*.json"):
+        diff = expected ^ keys(json.loads(path.read_text("utf-8")))
+        if diff:
+            errors.append(f"{path.name}: keys differ from strings.json: {sorted(diff)}")
+    version = json.loads((SRC / "manifest.json").read_text("utf-8"))["version"]
+    # A tag given as argument (v1.2.3) must match the version Home Assistant will show.
+    if len(sys.argv) > 1 and sys.argv[1] != f"v{version}":
+        errors.append(f"tag {sys.argv[1]} but manifest.json says {version}")
+    print("version", version)
+
+for error in errors:
+    print(f"::error::{error}")
+sys.exit(bool(errors))

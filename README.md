@@ -23,7 +23,7 @@ Il faut Home Assistant 2025.1 ou plus récent.
 3. Redémarre Home Assistant.
 4. **Paramètres → Appareils et services → Ajouter une intégration → Home in Motion**.
 
-Sans HACS : copie `custom_components/home_in_motion` dans le dossier `custom_components` de ta configuration, puis reprends à l'étape 3.
+Sans HACS : télécharge `home_in_motion.zip` depuis les [releases](https://github.com/jubbakka/HA-home-in-motion/releases), décompresse-le dans `custom_components/home_in_motion` de ta configuration, puis reprends à l'étape 3.
 
 ## Dessiner son plan
 
@@ -64,7 +64,7 @@ type: custom:home-in-motion-card
 
 Home in Motion draws your home in 3D and animates it from the real state of your devices: laundry tumbling, prints growing, the vacuum driving around, windows tilting, true sunlight and weather. Everything runs locally.
 
-**Install** (Home Assistant 2025.1+): in HACS add `https://github.com/jubbakka/HA-home-in-motion` as a custom repository of type *Integration*, download it, restart, then add the **Home in Motion** integration.
+**Install** (Home Assistant 2025.1+): in HACS add `https://github.com/jubbakka/HA-home-in-motion` as a custom repository of type *Integration*, download it, restart, then add the **Home in Motion** integration. Without HACS, unzip `home_in_motion.zip` from the [releases](https://github.com/jubbakka/HA-home-in-motion/releases) into `custom_components/home_in_motion`.
 
 **Draw your plan** from the sidebar: trace over a picture, draw by hand, or import the rooms of your vacuum's map. Set the compass bearing of the top of the plan in Settings so the sun is right.
 

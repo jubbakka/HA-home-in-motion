@@ -1,13 +1,61 @@
 name: Validate
-on: [push, pull_request, workflow_dispatch]
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
-  hassfest:
-    runs-on: ubuntu-latest
+  validate:
+    # Repository variable RUNNER_CI = local: runs on the maintainer's own machine. Pull requests never do.
+    runs-on: ${{ vars.RUNNER_CI == 'local' && github.event_name != 'pull_request' && fromJSON('["self-hosted","home-in-motion"]') || 'ubuntu-latest' }}
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: home-assistant/actions/hassfest@master
-  hacs:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: hacs/action@main
-        with: { category: integration }
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Files, translations, version
+        run: python3 scripts/check.py
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: JavaScript syntax
+        run: for f in custom_components/home_in_motion/frontend/*.js; do node --check "$f" || exit 1; done
+
+      - name: Package
+        run: ./scripts/package.sh
+
+      - name: Docker without the macOS keychain
+        # A runner started as a service cannot open the login keychain, which Docker Desktop asks for even on public images.
+        if: runner.os == 'macOS'
+        run: |
+          docker info > /dev/null 2>&1 || { echo '::error::Docker is not running on the runner machine'; exit 1; }
+          host="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"
+          conf="$RUNNER_TEMP/docker-config"
+          mkdir -p "$conf"
+          echo '{"auths":{"https://index.docker.io/v1/":{},"ghcr.io":{}}}' > "$conf/config.json"
+          echo "DOCKER_HOST=$host" >> "$GITHUB_ENV"
+          echo "DOCKER_CONFIG=$conf" >> "$GITHUB_ENV"
+
+      # Same images as home-assistant/actions/hassfest and hacs/action, started by hand:
+      # GitHub refuses container actions on macOS runners.
+      - name: hassfest
+        run: docker run --rm --pull always -v "$GITHUB_WORKSPACE:/github/workspace" ghcr.io/home-assistant/hassfest
+
+      - name: HACS
+        if: ${{ !cancelled() }}
+        env:
+          INPUT_GITHUB_TOKEN: ${{ github.token }}
+          INPUT_CATEGORY: integration
+        run: |
+          docker run --rm --pull always --platform linux/amd64 \
+            -e INPUT_GITHUB_TOKEN -e INPUT_CATEGORY -e GITHUB_REPOSITORY -e GITHUB_ACTOR \
+            -e GITHUB_WORKSPACE=/github/workspace -e GITHUB_EVENT_PATH=/github/event.json \
+            -v "$GITHUB_WORKSPACE:/github/workspace:ro" -v "$GITHUB_EVENT_PATH:/github/event.json:ro" \
+            ghcr.io/hacs/action:main
