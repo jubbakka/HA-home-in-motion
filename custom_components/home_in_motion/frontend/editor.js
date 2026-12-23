@@ -1,6 +1,7 @@
 // Plan editor: rooms, openings and objects on a zoomable drawing board.
 import { compile, wallLines, nearestWall, project, frame, dist, clamp, uid, bounds, inside, area, centroid } from "./geometry.js";
-import { CATALOG, GROUPS, guessType } from "./items.js";
+import { lampRow, CATALOG, GROUPS, guessType } from "./items.js";
+import { Scene } from "./engine.js";
 import { tr, nm } from "./i18n.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -41,14 +42,15 @@ const CSS = `
 .ed .md .ls span{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis}.ed .md .ls small{display:block;color:var(--secondary-text-color,#777);overflow:hidden;text-overflow:ellipsis}.ed .md .ls em{font-style:normal;color:var(--secondary-text-color,#777);white-space:nowrap;max-width:35%;overflow:hidden;text-overflow:ellipsis}
 .ed .md .rw{display:flex;gap:8px;margin-top:14px}.ed .md .rw .bt{margin:0}
 .ed .to{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);background:#1d2333;color:#fff;border-radius:12px;padding:10px 16px;z-index:6;max-width:calc(100% - 32px);box-sizing:border-box;width:max-content}
+.ed .v3{position:absolute;inset:0;z-index:1}.ed .hp{z-index:2}
 .ed.sm{grid-template-columns:1fr;grid-template-rows:1fr auto}.ed.sm .tb{grid-row:2;flex-direction:row;border-right:0;border-top:1px solid var(--divider-color,#ddd);padding:6px}.ed.sm .tb button{min-width:64px}
 .ed.sm .in{position:absolute;left:0;right:0;bottom:0;max-height:52%;border-left:0;border-radius:20px 20px 0 0;box-shadow:0 -4px 24px rgba(0,0,0,.25);z-index:3}.ed.sm .in:not(.open){display:none}`;
 
 export class Editor {
-  constructor(root, { plan, images, hass, onChange, onImage }) {
+  constructor(root, { plan, images, hass, onChange, onImage, onMode }) {
     const st = document.createElement("style"); st.textContent = CSS;
     this.el = mk("div", "ed"); root.append(st, this.el); this.styleEl = st;
-    Object.assign(this, { plan, images, hass, onChange, onImage, levelIx: 0, tool: "select", sel: null, past: [], future: [], v: { x: 0, y: 0, s: 0.06 } });
+    Object.assign(this, { plan, images, hass, onChange, onImage, onMode, levelIx: 0, tool: "select", sel: null, past: [], future: [], v: { x: 0, y: 0, s: 0.06 } });
     this.tb = mk("div", "tb", this.el); this.bd = mk("div", "bd", this.el); this.in = mk("div", "in", this.el);
     this.svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); this.bd.append(this.svg);
     this.hp = mk("div", "hp", this.bd); const z = mk("div", "zm", this.bd);
@@ -59,7 +61,33 @@ export class Editor {
     window.addEventListener("keydown", this._key);
     this.inspect();
   }
-  destroy() { this.ro.disconnect(); window.removeEventListener("keydown", this._key); this.el.remove(); this.styleEl.remove(); }
+  get hass() { return this._hass; } set hass(h) { this._hass = h; this.scene?.setHass(h); }
+  /** Switch between the flat plan and the 3D view; objects can be edited in both. */
+  set3d(on, cam) {
+    if (!!on === !!this.scene) return; const drop = () => { this.scene.destroy(); this.box3.remove(); this.scene = this._j = null; };
+    if (!on) { drop(); this.setTool(this.tool === "place" ? "object" : this.tool); }
+    else {
+      if (!["select", "object", "settings"].includes(this.tool)) this.setTool("select");
+      this.box3 = mk("div", "v3", this.bd); const s = (this.scene = new Scene(this.box3)); s.el.classList.add("edt"); if (cam) Object.assign(s, cam);
+      let base; const show = () => { if (!this._rf) this._rf = requestAnimationFrame(() => { this._rf = 0; this.render(); }); };
+      s.onLevel = (i) => { this.levelIx = i; this.sel = null; this.render(); this.inspect(); };
+      s.edit = {
+        tap: (p, id) => { if (this.tool === "place" && this.ghost) { if (p) this._tap(p); return; } const n = id ? { kind: "item", id } : null; if (this.tool !== "select") this.setTool("select"); this.sel = n; this.render(); this.inspect(true); },
+        room: (id) => { if (this.tool !== "select") this.setTool("select"); this.sel = { kind: "room", id }; this.render(); this.inspect(true); },
+        grab: () => { this.mark(); const i = this.get(this.sel); base = [i.x, i.y]; if (this.sm) this.inspect(false); },
+        move: (dx, dy) => { const i = this.get(this.sel); if (!i) return; i.x = Math.round((base[0] + dx) / 10) * 10; i.y = Math.round((base[1] + dy) / 10) * 10; this._stick(i, false); show(); },
+        drop: () => this.commit(),
+      };
+      s.levelIx = this.levelIx; this.render(); s.setHass(this.hass);
+    }
+    this.onMode?.(!!on);
+  }
+  _sync() {
+    const s = this.scene, j = JSON.stringify(this.plan); s.sel = this.sel?.kind === "item" ? this.sel.id : null; s.selRoom = this.sel?.kind === "room" ? this.sel.id : null;
+    if (j !== this._j || s.levelIx !== this.levelIx) { this._j = j; s.levelIx = this.levelIx; s.setPlan(cleanPlan(JSON.parse(j))); }
+    if (this.tool === "select") this.help(this.sel ? "" : tr("help3d")); s.kick();
+  }
+  destroy() { cancelAnimationFrame(this._rf); this.scene?.destroy(); this.ro.disconnect(); window.removeEventListener("keydown", this._key); this.el.remove(); this.styleEl.remove(); }
   get level() { return this.plan.levels[this.levelIx]; }
   get lines() { return wallLines(this.level.rooms); }
 
@@ -81,6 +109,7 @@ export class Editor {
     this.setTool("select");
   }
   setTool(k) {
+    if (this.scene && !["select", "object", "place", "settings"].includes(k)) this.set3d(false);
     this.tool = k; this.draft = null; this.ghost = null; if (k !== "select") this.sel = null;
     for (const n in this.btn) this.btn[n].classList.toggle("on", n === k);
     const h = { select: "helpSelect", rect: "helpRect", poly: "helpPoly", door: "helpOpening", window: "helpOpening", french: "helpOpening", garage: "helpOpening", passage: "helpPassage", scale: "helpScale" }[k];
@@ -112,6 +141,7 @@ export class Editor {
 
   // --------------------------------------------------------------- drawing
   render() {
+    if (this.scene) return this._sync();
     const { x, y, s } = this.v, w = this.bd.clientWidth, h = this.bd.clientHeight, px = 1 / s, L = this.level; if (!w) return;
     const col = getComputedStyle(this.el), ink = col.getPropertyValue("--primary-text-color").trim() || "#1c1c1c", acc = col.getPropertyValue("--primary-color").trim() || "#03a9f4", o = [];
     this.svg.setAttribute("viewBox", `${x} ${y} ${w * px} ${h * px}`);
@@ -144,7 +174,7 @@ export class Editor {
   }
   _itemSvg(i, px, on, acc, ink, ghost) {
     const def = CATALOG[i.type]; if (!def) return ""; const w = i.w || def.s[0], d = i.d || def.s[1], lit = def.g === "light" || def.g === "sensor", round = lit || ["table_round", "speaker", "humidifier", "plant", "vacuum", "purifier", "fan"].includes(i.type), c = lit ? "#ffc24d" : i.color || (def.g === "furniture" || def.g === "kitchen" || def.g === "bath" ? "#ffffff" : "#aebfe6"), sw = `stroke="${on ? acc : "#4a5162"}" stroke-width="${(on ? 2.5 : 1.3) * px}"`;
-    const body = round ? `<ellipse rx="${w / 2}" ry="${d / 2}" fill="${c}" fill-opacity=".9" ${sw}/>` : `<rect x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="${Math.min(60, d * 0.15)}" fill="${c}" fill-opacity=".9" ${sw}/><path d="M${-w / 2},${-d / 2}h${w}" stroke="${on ? acc : "#4a5162"}" stroke-width="${3 * px}"/>`;
+    const body = i.type === "pendant" ? lampRow({ ...i, w }, 1).map((u) => `<circle cx="${u}" r="190" fill="${c}" fill-opacity=".9" ${sw}/>`).join("") : round ? `<ellipse rx="${w / 2}" ry="${d / 2}" fill="${c}" fill-opacity=".9" ${sw}/>` : `<rect x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="${Math.min(60, d * 0.15)}" fill="${c}" fill-opacity=".9" ${sw}/><path d="M${-w / 2},${-d / 2}h${w}" stroke="${on ? acc : "#4a5162"}" stroke-width="${3 * px}"/>`;
     const show = Math.max(w, d) / px > 58 || on, linked = i.entity || i.asleep;
     return `<g transform="translate(${i.x} ${i.y}) rotate(${i.rot || 0})">${body}${i.type === "camera" ? `<path d="M0,0L-420,620H420Z" fill="#7aa7ff" fill-opacity=".35"/>` : ""}${linked ? `<circle cx="${w / 2}" cy="${-d / 2}" r="${5 * px}" fill="#2ebd6b" stroke="#fff" stroke-width="${1.5 * px}"/>` : ""}</g>${show && !ghost ? `<text x="${i.x}" y="${i.y + 4 * px}" font-size="${11 * px}" text-anchor="middle" fill="#20242e" stroke="#fff" stroke-width="${2.5 * px}" stroke-opacity=".8" paint-order="stroke">${esc(i.name || nm(def.n))}</text>` : ""}`;
   }
@@ -323,13 +353,18 @@ export class Editor {
     if (def.dom.length || def.any) this.pick(tr("entity"), i.entity, def.any ? null : def.dom, null, (v) => (i.entity = v));
     for (const x of def.x || []) this.pick(tr(`x_${x.k}`), i[x.k], x.dom, x.dc, (v) => (i[x.k] = v)); if (i.power) this.text(tr("threshold"), i.threshold ?? 8, (v) => (i.threshold = v), { type: "number" });
     if (i.type === "vacuum" && i.map) { const p = this.robotPos(i.map); if (!this.level.robot || !p) mk("p", "mu", this.in, p ? tr("livePos") : tr("noPos")); if (p) this.button(tr("calib"), () => { this.cal = { id: i.map, pts: [] }; const s = this.sel; this.setTool("calib"); this.sel = s; this.help(tr("calib1")); }, this.level.robot ? "" : "p", "mdi:crosshairs-gps"); }
+    this.choice(tr("type"), i.type, Object.entries(CATALOG).filter(([, c]) => c.g === def.g).map(([k, c]) => [k, nm(c.n)]).sort((a, b) => a[1].localeCompare(b[1])), (v) => { const n = def.row && CATALOG[v].row ? i.n || def.row : 0; i.type = v; for (const k of ["w", "d", "h", "n", "flip"]) delete i[k]; if (n) this._lamps(i, v === "pendant" ? Math.min(n, 3) : n); });
+    if (def.row) this.text(tr("lampCount"), i.n || def.row, (v) => this._lamps(i, clamp(Math.round(v), 1, 12)), { type: "number", keep: false });
     this.text(tr("name"), i.name, (v) => (i.name = v || undefined), { ph: nm(def.n) });
     const t = mk("div", "two", this.in); this.text(tr("width"), Math.round(w / 10), (v) => (i.w = clamp(v * 10, 50, 20000)), { type: "number", parent: t }); this.text(tr("depth"), Math.round(d / 10), (v) => (i.d = clamp(v * 10, 30, 20000)), { type: "number", parent: t }); this.text(tr("rotation"), i.rot || 0, (v) => (i.rot = ((v % 360) + 360) % 360), { type: "number", parent: t }); this.text(tr("height"), i.h ? Math.round(i.h / 10) : "", (v) => (i.h = v ? clamp(v * 10, 10, 3000) : undefined), { type: "number", empty: 1, parent: t });
     if (["furniture", "kitchen", "bath", "machine"].includes(def.g)) { const f = this.field(tr("color")), c = mk("input", "", f); c.type = "color"; c.value = i.color || "#c4baaa"; c.onchange = () => this.edit(() => (i.color = c.value)); if (i.color) { const b = mk("button", "", f, ` ${tr("reset")}`); b.style.cssText = "margin-left:12px;text-decoration:underline"; b.onclick = (e) => { e.preventDefault(); this.edit(() => delete i.color); }; } }
     if (i.type === "sofa_corner") this.button(tr("mirror"), () => this.edit(() => (i.flip = !i.flip)), "", "mdi:flip-horizontal");
     this.pick(tr("showIf"), i.show, ["input_boolean", "binary_sensor", "switch", "person"], null, (v) => (i.show = v)); if (i.entity && !def.lamp) this.text(tr("onStates"), i.on_states, (v) => (i.on_states = v || undefined), { ph: "running, washing" });
+    this.button(tr("rotPic"), () => this.edit(() => (i.rot = ((i.rot || 0) + 90) % 360)), "", "mdi:rotate-right");
     this.button(tr("duplicate"), () => { const n = { ...i, id: uid(), x: i.x + 300, y: i.y + 300 }; this.edit(() => { this.level.items.push(n); this.sel = { kind: "item", id: n.id }; }, true); this.inspect(true); }, "", "mdi:content-copy"); this.button(tr("delete"), () => this.remove(), "d", "mdi:delete-outline");
   }
+  /** A row of n lamps, 60 cm apart. */
+  _lamps(i, n) { i.n = n; if (i.type === "pendant") i.w = n > 1 ? (n - 1) * 600 + 420 : undefined; }
   _catalog() {
     this.title(tr("object"), "mdi:sofa-outline"); const s = mk("input", "", this.field(tr("search"))); s.type = "search"; const box = mk("div", "", this.in), norm = (t) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const list = () => { box.textContent = ""; const q = norm(s.value.trim()); let any = 0; for (const g in GROUPS) { const m = Object.entries(CATALOG).filter(([, d]) => d.g === g && (!q || norm(d.n.fr + " " + d.n.en).includes(q))); if (!m.length) continue; any = 1; mk("h3", "", box, nm(GROUPS[g])); const r = mk("div", "gr", box); for (const [k, d] of m) { const b = mk("button", "", r); icon(d.i, b); mk("span", "", b, nm(d.n)); b.onclick = () => { this.setTool("place"); this.ghost = { id: "g", type: k, x: this.v.x - 9999, y: this.v.y - 9999 }; this.help(tr("helpPlace") + nm(d.n)); }; } } if (!any) mk("p", "mu", box, tr("noResult")); }; s.oninput = list; list();

@@ -35,6 +35,8 @@ Ouvre **Home in Motion** dans le menu et choisis un départ :
 
 Ensuite, touche un mur pour poser une porte ou une fenêtre, et ajoute des objets. Si une pièce est reliée à une **zone** de Home Assistant, un bouton pose ses appareils pour toi.
 
+Pour modifier un objet, **appuie longtemps dessus** dans la vue 3D (clic droit sur ordinateur), ou touche le crayon : tu changes son type, sa taille, son appareil, et tu le glisses pour le déplacer, en 3D comme à plat. Une suspension ou une barre de spots peut avoir plusieurs lampes.
+
 Pense à régler la **direction vers le haut du plan** dans Réglages : c'est elle qui place le soleil.
 
 ## L'ajouter à un tableau de bord
@@ -66,7 +68,7 @@ Home in Motion draws your home in 3D and animates it from the real state of your
 
 **Install** (Home Assistant 2025.1+): in HACS add `https://github.com/jubbakka/HA-home-in-motion` as a custom repository of type *Integration*, download it, restart, then add the **Home in Motion** integration. Without HACS, unzip `home_in_motion.zip` from the [releases](https://github.com/jubbakka/HA-home-in-motion/releases) into `custom_components/home_in_motion`.
 
-**Draw your plan** from the sidebar: trace over a picture, draw by hand, or import the rooms of your vacuum's map. Set the compass bearing of the top of the plan in Settings so the sun is right.
+**Draw your plan** from the sidebar: trace over a picture, draw by hand, or import the rooms of your vacuum's map. Set the compass bearing of the top of the plan in Settings so the sun is right. To edit an object, long-press it in the 3D view (right-click on a computer) or tap the pencil: change its type, size and device, and drag it around, in 3D or on the flat plan.
 
 **Dashboard card:** `type: custom:home-in-motion-card`, with optional `level` and `height`.
 

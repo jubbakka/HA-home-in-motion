@@ -24,6 +24,7 @@ const CSS = `
 .mq button{font:inherit;color:inherit;border:0;margin:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .mq button:focus-visible{outline:2px solid #9dbbff;outline-offset:2px}
 .mq .o{position:absolute;left:0;top:0;transform-origin:0 0;white-space:nowrap}
+.mq{-webkit-touch-callout:none}.mq.edt .hud,.mq.edt .sh{display:none!important}
 .mq .lb{background:rgba(12,18,32,.72);border-radius:12px;padding:5px 10px;font-size:12px;line-height:1.25;text-align:center}
 .mq .lb b{display:block;font-size:15px;font-weight:600}
 .mq .ic{--mdc-icon-size:16px;width:28px;height:28px;padding:0;border-radius:50%;background:rgba(12,18,32,.72);color:#aab4c8;display:grid;place-items:center;transition:background .4s,color .4s,box-shadow .4s}
@@ -77,13 +78,13 @@ export class Scene {
     root.append(style, this.el);
     this.sunEl = el("sn", this.el); this.wx = el("wx", this.el); this.cv = el("", this.el, "canvas"); this.g = this.cv.getContext("2d");
     this.lay = el("", this.el); this.hud = el("hud", this.el); this.lvEl = el("lv", this.el); this.ct = el("ct", this.el); this.sh = el("sh", this.el); this.lg = el("lg", this.el);
-    Object.assign(this, { yaw: null, pitch: 0.92, zoom: 1, focus: null, heat: null, spin: false, all: false, still: matchMedia("(prefers-reduced-motion:reduce)").matches, e: new Map(), trail: [], levelIx: 0 });
+    Object.assign(this, { yaw: null, pitch: 0.92, zoom: 1, focus: null, heat: null, spin: false, all: false, still: matchMedia("(prefers-reduced-motion:reduce)").matches, e: new Map(), trail: [], levelIx: 0, edit: null, sel: null, selRoom: null, onHold: null, onLevel: null });
     this._controls(); this._pointer();
     this.ro = new ResizeObserver(() => this.kick()); this.ro.observe(this.el);
     this.io = new IntersectionObserver((r) => { this.seen = r[r.length - 1].isIntersecting; if (this.seen) this.kick(); }); this.io.observe(this.el);
     this._vis = () => !document.hidden && this.kick(); document.addEventListener("visibilitychange", this._vis);
   }
-  destroy() { this.dead = true; this.ro.disconnect(); this.io.disconnect(); document.removeEventListener("visibilitychange", this._vis); window.removeEventListener("pointermove", this._mv); ["pointerup", "pointercancel"].forEach((n) => window.removeEventListener(n, this._up)); }
+  destroy() { this.dead = true; clearTimeout(this._hold); this.ro.disconnect(); this.io.disconnect(); document.removeEventListener("visibilitychange", this._vis); window.removeEventListener("pointermove", this._mv); ["pointerup", "pointercancel"].forEach((n) => window.removeEventListener(n, this._up)); }
 
   // ------------------------------------------------------------------ data
   S = (id) => (id ? this.hass?.states[id] : undefined);
@@ -111,18 +112,18 @@ export class Scene {
     for (const o of M.openings) if (o.type === "window" || o.type === "french") piece(o.a, o.b, o.u, THICK - 4, 0, o.type === "french" ? 60 : Math.min(380, H), WALL);
     for (const r of M.rooms) {
       r.at = r.label || labelPoint(r.poly); r.grp = M.groupOf(r); r.b = bounds(r.poly);
-      r.elb = el("o lb", this.lay, "button"); r.elb.onclick = () => { this.focus = this.focus === r.id ? null : r.id; this.update(); };
+      r.elb = el("o lb", this.lay, "button"); r.elb.onclick = () => { if (this.edit) return this.edit.room(r.id); this.focus = this.focus === r.id ? null : r.id; this.update(); };
     }
     this.lamps = [];
     this.items = M.items.filter((i) => CATALOG[i.type]).map((it) => {
       const def = CATALOG[it.type], o = { ...it, w: it.w || def.s[0], d: it.d || def.s[1], rgb: hex(it.color) }, F = frame(o);
       o.def = def; o.F = F; o.grp = M.groupOf(o.room); o.foot = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => F((a * o.w) / 2, (b * o.d) / 2));
-      if (it.entity || it.asleep || it.power) { o.eic = el("o ic", this.lay, "button"); const ic = el("", o.eic, "ha-icon"); ic.setAttribute("icon", it.icon || def.i); o.eic.onclick = () => this._tap(o); }
+      if (it.entity || it.asleep || it.power) { o.eic = el("o ic", this.lay, "button"); const ic = el("", o.eic, "ha-icon"); ic.setAttribute("icon", it.icon || def.i); o.eic.onclick = (e) => (this.edit ? e.detail || this.edit.tap(null, o.id) : this._tap(o)); }
       if (def.lamp) this.lamps.push(o);
       return o;
     });
     this.lvEl.textContent = "";
-    if (this.plan.levels.length > 1) this.plan.levels.forEach((l, i) => { const b = el(i === this.levelIx ? "on" : "", this.lvEl, "button"); b.textContent = l.name; b.onclick = () => this.setLevel(i); });
+    if (this.plan.levels.length > 1) this.plan.levels.forEach((l, i) => { const b = el(i === this.levelIx ? "on" : "", this.lvEl, "button"); b.textContent = l.name; b.onclick = () => (this.onLevel ? this.onLevel(i) : this.setLevel(i)); });
     this._order = null;
     if (this.hass) this.update(true);
   }
@@ -161,8 +162,9 @@ export class Scene {
     }
     let alarm = false;
     for (const o of this.items) {
-      o.shown = !o.show || !S(o.show) || !["off", "not_home", "unavailable"].includes(S(o.show).state);
-      o.active = o.shown && isActive(o, S);
+      const seen = !o.show || !S(o.show) || !["off", "not_home", "unavailable"].includes(S(o.show).state);
+      // Hidden objects stay reachable while editing.
+      o.shown = seen || !!this.edit; o.active = seen && isActive(o, S);
       const st = S(o.entity || o.asleep), un = !!o.entity && (!st || st.state === "unavailable");
       if (o.def.lamp && st) { const a = st.attributes; o.effect = !!a.effect && !/^(off|none|solid)$/i.test(a.effect); o.bri = o.active ? 0.4 + 0.6 * ((a.brightness ?? 255) / 255) : o.bri || 1; const c = a.rgb_color || (a.color_temp_kelvin && kelvin(a.color_temp_kelvin)) || null; if (o.active || !o.lit) o.lit = o.def.tint || c || [255, 200, 130]; }
       if (o.type === "washer") o.ph = phaseOf(o, S);
@@ -175,7 +177,7 @@ export class Scene {
       else if (o.def.hud && o.done) H.push([o.icon || o.def.i, `${o.name || nm(o.def.n)} : ${tr("done")}`, "y", o.entity]);
       if (o.eic) {
         const lamp = !!o.def.lamp, small = this.el.clientWidth < 600, near = this.focus && o.room?.id === this.focus;
-        const vis = o.shown && !this.heat && (this.all || near || o.active || (lamp && !small));
+        const vis = o.shown && !this.heat && (this.edit || this.all || near || o.active || (lamp && !small));
         o.eic.style.display = vis ? "" : "none"; o.eic.className = `o ic${o.active ? (o.def.alarm ? " al" : " on") : ""}${lamp ? " lamp" : ""}${un ? " of" : ""}`;
         o.eic.title = o.name || st?.attributes.friendly_name || nm(o.def.n);
       }
@@ -246,19 +248,53 @@ export class Scene {
   }
   _pointer() {
     const pt = new Map(); let mv = 0, pd = 0;
-    this.el.addEventListener("pointerdown", (e) => { mv = 0; pd = 0; if (e.composedPath().some((n) => n === this.ct || n === this.sh || n === this.lvEl || n === this.hud)) return; pt.set(e.pointerId, [e.clientX, e.clientY]); });
+    const at = (e) => { const r = this.el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    const under = (e) => { const p = e.composedPath(); return this.items?.find((o) => o.eic && p.includes(o.eic)) || (this.m?.rooms.some((r) => p.includes(r.elb)) ? null : this.hitItem(...at(e))); };
+    const hold = (o) => { if (!o || !this.onHold) return; clearTimeout(this._hold); mv = 99; pt.clear(); this.onHold(o.id); };
+    let down = null, tapped = null;
+    this.el.addEventListener("pointerdown", (e) => {
+      mv = 0; pd = 0; down = tapped = null; clearTimeout(this._hold);
+      const path = e.composedPath(); if (path.some((n) => n === this.ct || n === this.sh || n === this.lvEl || n === this.hud)) return;
+      pt.set(e.pointerId, [e.clientX, e.clientY]); if (pt.size > 1 || e.button) return;
+      if (this.edit) { if (!this.m.rooms.some((r) => path.includes(r.elb))) { const o = under(e); down = { at: at(e), id: o?.id, grab: !!o && o.id === this.sel }; } }
+      else if (this.onHold) { const o = under(e); if (o) this._hold = setTimeout(() => mv <= 6 && hold(o), 550); }
+    });
+    this.el.addEventListener("contextmenu", (e) => { if (!this.edit && !this.onHold) return; e.preventDefault(); if (!this.edit) hold(under(e)); });
     this._mv = (e) => {
       const p = pt.get(e.pointerId); if (!p) return;
       if (e.pointerType === "mouse" && !e.buttons) { pt.delete(e.pointerId); return; }
       const dx = e.clientX - p[0], dy = e.clientY - p[1]; pt.set(e.pointerId, [e.clientX, e.clientY]); mv += Math.abs(dx) + Math.abs(dy);
+      if (mv > 6) clearTimeout(this._hold);
+      if (pt.size === 1 && down?.grab) { if (mv > 6) { const a = this.unP(...down.at), b = this.unP(...at(e)); if (!down.on) { down.on = 1; this.edit.grab(); } this.edit.move(b[0] - a[0], b[1] - a[1]); } return; }
       if (pt.size === 2) { const a = [...pt.values()], d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); if (pd) this.zoom = clamp((this.zoom * d) / pd, 0.5, 5); pd = d; }
       else if (mv > 6) { this.yaw += dx * 0.007; this.pitch = clamp(this.pitch + dy * 0.005, 0.4, 1.57); } else return;
       this.kick();
     };
-    this._up = (e) => { pt.delete(e.pointerId); pd = 0; };
+    this._up = (e) => { clearTimeout(this._hold); if (!pt.delete(e.pointerId)) return; pd = 0; const d = down; down = null; if (!d || !this.edit) return; if (d.on) this.edit.drop(); else if (e.type === "pointerup" && mv <= 6) tapped = d; };
     window.addEventListener("pointermove", this._mv); ["pointerup", "pointercancel"].forEach((n) => window.addEventListener(n, this._up));
     this.el.addEventListener("click", (e) => { if (mv > 6) { e.stopPropagation(); e.preventDefault(); } }, true);
+    // On the click, not before: the panel that opens must not receive it.
+    this.el.addEventListener("click", () => { const d = tapped; tapped = null; if (d && this.edit) this.edit.tap(this.unP(...d.at), d.id); });
     this.el.addEventListener("wheel", (e) => { if (e.composedPath().includes(this.sh)) return; e.preventDefault(); this.zoom = clamp(this.zoom * (e.deltaY < 0 ? 1.08 : 0.93), 0.5, 5); this.kick(); }, { passive: false });
+  }
+
+  /** Outline of an object on screen: the hull of its box. */
+  _hull(o) {
+    if (!o.zr) { const p = o.def.parts?.({ ...o, on: 0 }), h = o.h || 60; o.zr = p?.length ? [Math.min(...p.map((q) => q.z0)), Math.max(...p.map((q) => q.z1))] : o.def.flat || !o.def.lamp ? [0, o.def.flat ? 5 : h] : o.type === "led_strip" ? [Math.max(0, (o.h || 40) - 60), (o.h || 40) + 40] : [o.def.z - 130, o.def.z + 30]; }
+    const pts = o.foot.flatMap((q) => o.zr.map((z) => this.P(q[0], q[1], z))).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const half = (l) => { const h = []; for (const p of l) { while (h.length > 1 && (h[h.length - 1][0] - h[h.length - 2][0]) * (p[1] - h[h.length - 2][1]) - (h[h.length - 1][1] - h[h.length - 2][1]) * (p[0] - h[h.length - 2][0]) <= 0) h.pop(); h.push(p); } h.pop(); return h; };
+    return [...half(pts), ...half(pts.slice().reverse())];
+  }
+  /** The object under a point of the screen; the smallest one wins, rugs come last. */
+  hitItem(x, y) {
+    if (!this.P) return null; let best = null;
+    for (const o of this.items) {
+      if (!o.shown) continue;
+      const h = this._hull(o), xs = h.map((p) => p[0]), ys = h.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), near = Math.hypot(x - (x0 + x1) / 2, y - (y0 + y1) / 2) < 14;
+      if (!near && !(h.length > 2 && inside([x, y], h))) continue;
+      const a = (x1 - x0) * (y1 - y0) + (o.def.flat ? 1e9 : 0) - (o.id === this.sel ? 1e10 : 0); if (!best || a < best.a) best = { o, a };
+    }
+    return best?.o || null;
   }
 
   // ------------------------------------------------------------------- loop
@@ -303,6 +339,7 @@ export class Scene {
     const ox = this.ease("ox", (b.x0 + b.x1) / 2, 600), oy = this.ease("oy", (b.y0 + b.y1) / 2, 600), k = this.ease("k", k0, 600) * this.zoom;
     const cx = w / 2, cy = h / 2 + 20 + (this.pad || 0) / 2 - this.ease("low", low / 2, 600), view = [-s, c], right = [c, s];
     const P = (x, y, z) => { const X = x - ox, Y = y - oy; return [cx + (X * c + Y * s) * k, cy + ((Y * c - X * s) * sp - z * cp) * k]; };
+    this.P = P; this.unP = (px, py) => { const A = (px - cx) / k, B = (py - cy) / (k * sp); return [ox + A * c - B * s, oy + A * s + B * c]; };
 
     // Sky and sun
     const sun = S("sun.sun")?.attributes || {}, el0 = sun.elevation ?? 25, cond = S(this.plan.weather)?.state, W = SKY[cond], grey = W ? W[3] : 0, day = clamp((el0 + 6) / 16, 0, 1);
@@ -349,7 +386,7 @@ export class Scene {
       if (heat) { const src = r[heat === "t" ? "temp" : "hum"] ? r : M.rooms.find((q) => q.grp === r.grp && q[heat === "t" ? "temp" : "hum"]), hv = src && this.num(src[heat === "t" ? "temp" : "hum"]); g.fillStyle = hv == null ? "rgba(70,76,90,.72)" : `rgba(${heatColor(heat, hv).join()},.8)`; g.fillRect(x0, y0, x1 - x0, y1 - y0); }
       const mo = r.motion && this.on(r.motion) && !heat, mv = r.motion ? this.ease(`m${r.id}`, mo ? 1 : 0, 900) : 0;
       if (mv > 0.01) { this.busy = true; for (let i = 0; i < 3; i++) { const f2 = (T * 0.4 + i / 3) % 1; g.beginPath(); g.arc(r.at[0], r.at[1], 150 + f2 * 1700, 0, 6.3); g.strokeStyle = `rgba(255,220,130,${0.6 * (1 - f2) * mv})`; g.lineWidth = 45; g.stroke(); } }
-      if (this.focus === r.id) { g.strokeStyle = "#8fb2ff"; g.lineWidth = 110; g.beginPath(); path(r.poly); g.stroke(); }
+      if (this.focus === r.id || this.selRoom === r.id) { g.strokeStyle = "#8fb2ff"; g.lineWidth = 110; g.beginPath(); path(r.poly); g.stroke(); }
       g.restore();
     }
 
@@ -431,6 +468,9 @@ export class Scene {
 
     // Alarm: the room flashes
     for (const o of this.items) if (o.def.alarm && o.v1 > 0.01 && o.room) { floor(); g.beginPath(); path(o.room.poly); g.fillStyle = `rgba(${o.def.alarm.join()},${o.v1 * (0.3 + 0.25 * Math.sin(T * 6))})`; g.fill(); g.setTransform(dp, 0, 0, dp, 0, 0); this.busy = true; }
+
+    const pick = this.edit && this.sel && this.items.find((o) => o.id === this.sel);
+    if (pick) { g.save(); g.beginPath(); path(this._hull(pick)); g.fillStyle = "rgba(91,140,255,.22)"; g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 4.5; g.lineJoin = "round"; g.stroke(); g.strokeStyle = "#5b8cff"; g.lineWidth = 2.5; g.stroke(); g.restore(); }
 
     // Labels and buttons
     const put = (e, x, y, z, q) => { const p = P(x, y, z); e.style.transform = `translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px) translate(-50%,-50%) scale(${q})`; };

@@ -79,7 +79,7 @@ function cat(x, ctx, z, color = [70, 64, 72]) {
   x.fillStyle = `rgba(190,255,150,${ctx.on})`;
   if (Math.sin(ctx.t * 0.9) > -0.93) for (const s of [-1, 1]) { x.beginPath(); x.arc(p[0] + s * r * 0.4, p[1] - r * 0.05, r * 0.15, 0, TAU); x.fill(); }
 }
-const bulbs = (x, ctx, z, r, col = [255, 236, 190]) => { if (ctx.on > 0.02) { blob(x, ctx, 0, 0, z, r * 2.6, ctx.col || col, 0.55 * ctx.on); blob(x, ctx, 0, 0, z, r * 0.9, [255, 255, 245], 0.95 * ctx.on); } };
+const bulbs = (x, ctx, z, r, col = [255, 236, 190], u = 0) => { if (ctx.on > 0.02) { blob(x, ctx, u, 0, z, r * 2.6, ctx.col || col, 0.55 * ctx.on); blob(x, ctx, u, 0, z, r * 0.9, [255, 255, 245], 0.95 * ctx.on); } };
 const glassTop = (c, on) => (on > 0.02 && c ? c : [240, 238, 230]);
 
 // ---------------------------------------------------------------- shapes
@@ -110,6 +110,9 @@ const doorLines = (h) => (x, ctx) => {
 };
 
 const E = (k, dom, dc) => ({ k, dom, dc });
+/** Position along the width of each lamp of a row. */
+export const lampRow = (o, def) => { const n = clampN(o.n || def); return Array.from({ length: n }, (_, i) => (n > 1 ? (i / (n - 1) - 0.5) * Math.max(0, o.w - 380) : 0)); };
+const clampN = (n) => Math.max(1, Math.min(12, Math.round(n)));
 const LIGHTS = ["light", "switch", "input_boolean"];
 const N = (fr, en) => ({ fr, en });
 
@@ -121,8 +124,8 @@ const N = (fr, en) => ({ fr, en });
 export const CATALOG = {
   // Lights
   ceiling: { g: "light", i: "mdi:ceiling-light", s: [420, 420], n: N("Plafonnier", "Ceiling light"), dom: LIGHTS, lamp: 3400, z: 1250, fx: (x, c) => bulbs(x, c, 1250, 110) },
-  pendant: { g: "light", i: "mdi:ceiling-light-multiple", s: [420, 420], n: N("Suspension", "Pendant"), dom: LIGHTS, lamp: 3000, z: 1250, parts: (o) => [C(0, 0, 190, 1130, 1290, glassTop(o.lit, o.on), { r2: 60 })], fx: (x, c) => bulbs(x, c, 1160, 120) },
-  spots: { g: "light", i: "mdi:track-light", s: [1600, 120], n: N("Spots", "Spotlights"), dom: LIGHTS, lamp: 2900, z: 1200, fx: (x, c) => { if (c.on > 0.02) for (const f of [-0.42, -0.14, 0.14, 0.42]) blob(x, c, f * c.item.w, 0, 1200, 150, c.col || [255, 236, 190], 0.9 * c.on); } },
+  pendant: { g: "light", i: "mdi:ceiling-light-multiple", s: [420, 420], n: N("Suspension", "Pendant"), dom: LIGHTS, lamp: 3000, z: 1250, row: 1, parts: (o) => lampRow(o, 1).flatMap((u) => [C(u, 0, 190, 1130, 1290, glassTop(o.lit, o.on), { r2: 60 }), C(u, 0, 12, 1290, 1560, DARK, { n: 4 })]), fx: (x, c) => { for (const u of lampRow(c.item, 1)) bulbs(x, c, 1160, 120, undefined, u); } },
+  spots: { g: "light", i: "mdi:track-light", s: [1600, 120], n: N("Spots", "Spotlights"), dom: LIGHTS, lamp: 2900, z: 1200, row: 4, fx: (x, c) => { if (c.on > 0.02) for (const u of lampRow(c.item, 4)) blob(x, c, u, 0, 1200, 150, c.col || [255, 236, 190], 0.9 * c.on); } },
   floor_lamp: { g: "light", i: "mdi:floor-lamp", s: [360, 360], n: N("Lampadaire", "Floor lamp"), dom: LIGHTS, lamp: 2300, z: 1420, parts: (o) => [C(0, 0, 140, 0, 30, DARK), C(0, 0, 18, 30, 1080, DARK, { n: 6 }), C(0, 0, 190, 1080, 1340, glassTop(o.lit, o.on), { r2: 120 })], fx: (x, c) => bulbs(x, c, 1200, 150) },
   table_lamp: { g: "light", i: "mdi:lamp", s: [280, 280], n: N("Lampe de table", "Table lamp"), dom: LIGHTS, lamp: 1800, z: 1080, parts: (o) => [C(0, 0, 70, 560, 760, POT), C(0, 0, 150, 760, 940, glassTop(o.lit, o.on), { r2: 95 })], fx: (x, c) => bulbs(x, c, 850, 120) },
   led_strip: { g: "light", i: "mdi:led-strip-variant", s: [1600, 60], n: N("Ruban LED", "LED strip"), dom: LIGHTS, lamp: 2000, z: 900, fx: (x, c) => {
@@ -315,7 +318,7 @@ export function minutesOf(id, S) {
 export function guessType(id, st) {
   const d = id.split(".")[0], dc = st?.attributes?.device_class, s = `${id} ${st?.attributes?.friendly_name || ""}`.toLowerCase();
   const has = (r) => r.test(s);
-  if (d === "light") return has(/aquarium|fish/) ? "aquarium" : has(/led|strip|ruban|bandeau/) ? "led_strip" : has(/sapin|christmas|noel|noël/) ? "tree" : has(/spot/) ? "spots" : has(/lampadaire|floor lamp|floor_lamp/) ? "floor_lamp" : has(/chevet|table|bedside|bureau_lampe/) ? "table_lamp" : has(/applique|wall/) ? "wall_light" : "ceiling";
+  if (d === "light") return has(/aquarium|fish/) ? "aquarium" : has(/led|strip|ruban|bandeau/) ? "led_strip" : has(/sapin|christmas|noel|noël/) ? "tree" : has(/spot/) ? "spots" : has(/suspension|pendant|[iî]lot|island/) ? "pendant" : has(/lampadaire|floor lamp|floor_lamp/) ? "floor_lamp" : has(/chevet|table|bedside|bureau_lampe/) ? "table_lamp" : has(/applique|wall/) ? "wall_light" : "ceiling";
   if (d === "media_player") return dc === "tv" || has(/\btv\b|télé|tele|oled|qled|bravia|shield|chromecast/) ? "tv" : "speaker";
   if (d === "vacuum") return "vacuum";
   if (d === "lawn_mower") return "mower";
