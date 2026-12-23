@@ -7,6 +7,7 @@ Ton logement en 3D dans Home Assistant, qui bouge comme en vrai.
 
 - **Tout s'anime selon l'état réel** : le linge tourne, l'imprimante imprime, le robot se déplace, les fenêtres basculent, les lampes éclairent la pièce.
 - **Vrai soleil, vraie météo** : la lumière entre par les bonnes fenêtres à la bonne heure, il pleut quand il pleut.
+- **Duplex et maisons** : tous les étages d'un coup, reliés par l'escalier.
 - **Un éditeur, pas de YAML** : tu dessines, tu poses les objets, tu choisis l'appareil dans une liste.
 - **Tout reste chez toi** : aucun serveur extérieur, aucun compte.
 
@@ -37,13 +38,23 @@ Ensuite, touche un mur pour poser une porte ou une fenêtre, et ajoute des objet
 
 Pour modifier un objet, **appuie longtemps dessus** dans la vue 3D (clic droit sur ordinateur), ou touche le crayon : tu changes son type, sa taille, son appareil, et tu le glisses pour le déplacer, en 3D comme à plat. Une suspension se règle en long ou en rond, avec le nombre de suspentes, de luminaires et l’abat-jour (cône, globe, dôme, tube).
 
+### Plusieurs étages
+
+![Duplex](docs/floors.png)
+
+1. **Réglages → Étages → Ajouter un étage au-dessus** (ou en dessous, pour un sous-sol).
+2. L'étage voisin apparaît en pointillés : trace par-dessus, ou touche **Reprendre les pièces de l'étage voisin**. Si l'étage était déjà dessiné ailleurs, **Déplacer cet étage** le recale.
+3. Pose un **Escalier** à l'étage du bas : droit, quart tournant, demi-tour ou colimaçon. Il ouvre tout seul une trémie dans l'étage du dessus.
+
+En 3D, **Tout** montre les étages empilés. Touche une pièce pour t'en approcher, ou le nom d'un étage pour le voir seul.
+
 Pense à régler la **direction vers le haut du plan** dans Réglages : c'est elle qui place le soleil.
 
 ## L'ajouter à un tableau de bord
 
 ```yaml
 type: custom:home-in-motion-card
-# level: Étage 1     nom ou numéro (0 = premier)
+# level: Étage 1     un seul étage : nom ou numéro (0 = le plus bas). Sans cette ligne, tous les étages
 # height: 500        en pixels
 ```
 
@@ -56,7 +67,6 @@ type: custom:home-in-motion-card
 
 ## À venir
 
-- Vue duplex et maison : étages empilés, avec l'escalier
 - Bouton « Nettoyer cette pièce »
 
 ---
@@ -70,7 +80,9 @@ Home in Motion draws your home in 3D and animates it from the real state of your
 
 **Draw your plan** from the sidebar: trace over a picture, draw by hand, or import the rooms of your vacuum's map. Set the compass bearing of the top of the plan in Settings so the sun is right. To edit an object, long-press it in the 3D view (right-click on a computer) or tap the pencil: change its type, size and device, and drag it around, in 3D or on the flat plan. Pendants come in a line or in a circle, with several shades.
 
-**Dashboard card:** `type: custom:home-in-motion-card`, with optional `level` and `height`.
+**Several floors:** add them in Settings, above or below. The next floor shows as dashes to trace over, and a staircase opens its own stairwell in the floor above. In 3D, *All* stacks every floor; tap a room to get closer, or a floor's name to see it alone.
+
+**Dashboard card:** `type: custom:home-in-motion-card`, with optional `level` (one floor, by name or number, 0 being the lowest; every floor by default) and `height`.
 
 Only administrators can edit. Exported plans contain your entity names, so think twice before publishing one.
 

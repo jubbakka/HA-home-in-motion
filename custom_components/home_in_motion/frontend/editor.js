@@ -1,6 +1,6 @@
 // Plan editor: rooms, openings and objects on a zoomable drawing board.
 import { compile, wallLines, nearestWall, project, frame, dist, clamp, uid, bounds, inside, area, centroid } from "./geometry.js";
-import { PENDANT, pendantLamps, CATALOG, GROUPS, guessType } from "./items.js";
+import { STAIRS, stairSteps, PENDANT, pendantLamps, CATALOG, GROUPS, guessType } from "./items.js";
 import { Scene } from "./engine.js";
 import { tr, nm } from "./i18n.js";
 
@@ -42,6 +42,7 @@ const CSS = `
 .ed .md .ls span{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis}.ed .md .ls small{display:block;color:var(--secondary-text-color,#777);overflow:hidden;text-overflow:ellipsis}.ed .md .ls em{font-style:normal;color:var(--secondary-text-color,#777);white-space:nowrap;max-width:35%;overflow:hidden;text-overflow:ellipsis}
 .ed .md .rw{display:flex;gap:8px;margin-top:14px}.ed .md .rw .bt{margin:0}
 .ed .to{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);background:#1d2333;color:#fff;border-radius:12px;padding:10px 16px;z-index:6;max-width:calc(100% - 32px);box-sizing:border-box;width:max-content}
+.ed .fl{position:absolute;right:12px;top:12px;display:flex;flex-direction:column-reverse;gap:6px}.ed .fl button{border-radius:12px;padding:9px 12px;min-height:38px;font-size:13px;background:var(--card-background-color,#fff);box-shadow:0 1px 5px rgba(0,0,0,.2)}.ed .fl button.on{background:var(--primary-color,#03a9f4);color:var(--text-primary-color,#fff)}.ed.sm .fl{top:62px}
 .ed .v3{position:absolute;inset:0;z-index:1}.ed .hp{z-index:2}
 .ed.sm{grid-template-columns:1fr;grid-template-rows:1fr auto}.ed.sm .tb{grid-row:2;flex-direction:row;border-right:0;border-top:1px solid var(--divider-color,#ddd);padding:6px}.ed.sm .tb button{min-width:64px}
 .ed.sm .in{position:absolute;left:0;right:0;bottom:0;max-height:52%;border-left:0;border-radius:20px 20px 0 0;box-shadow:0 -4px 24px rgba(0,0,0,.25);z-index:3}.ed.sm .in:not(.open){display:none}`;
@@ -53,7 +54,7 @@ export class Editor {
     Object.assign(this, { plan, images, hass, onChange, onImage, onMode, levelIx: 0, tool: "select", sel: null, past: [], future: [], v: { x: 0, y: 0, s: 0.06 } });
     this.tb = mk("div", "tb", this.el); this.bd = mk("div", "bd", this.el); this.in = mk("div", "in", this.el);
     this.svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); this.bd.append(this.svg);
-    this.hp = mk("div", "hp", this.bd); const z = mk("div", "zm", this.bd);
+    this.hp = mk("div", "hp", this.bd); this.fl = mk("div", "fl", this.bd); const z = mk("div", "zm", this.bd);
     for (const [i, k, f] of [["mdi:fit-to-screen-outline", "reset", () => this.fit()], ["mdi:plus", "zoomIn", () => this.zoomAt(1.3)], ["mdi:minus", "zoomOut", () => this.zoomAt(1 / 1.3)]]) { const b = mk("button", "", z); icon(i, b); b.title = tr(k); b.setAttribute("aria-label", tr(k)); b.onclick = f; }
     this._tools(); this._events();
     this.ro = new ResizeObserver(() => { const sm = this.el.clientWidth < 760; if (sm !== this.sm) { this.sm = sm; this.el.classList.toggle("sm", sm); } if (!this.fitted && this.bd.clientWidth) { this.fitted = 1; this.fit(); } else this.render(); }); this.ro.observe(this.bd);
@@ -70,7 +71,7 @@ export class Editor {
       if (!["select", "object", "settings"].includes(this.tool)) this.setTool("select");
       this.box3 = mk("div", "v3", this.bd); const s = (this.scene = new Scene(this.box3)); s.el.classList.add("edt"); if (cam) Object.assign(s, cam);
       let base; const show = () => { if (!this._rf) this._rf = requestAnimationFrame(() => { this._rf = 0; this.render(); }); };
-      s.onLevel = (i) => { this.levelIx = i; this.sel = null; this.render(); this.inspect(); };
+      s.onLevel = (i) => this.goLevel(i);
       s.edit = {
         tap: (p, id) => { if (this.tool === "place" && this.ghost) { if (p) this._tap(p); return; } const n = id ? { kind: "item", id } : null; if (this.tool !== "select") this.setTool("select"); this.sel = n; this.render(); this.inspect(true); },
         room: (id) => { if (this.tool !== "select") this.setTool("select"); this.sel = { kind: "room", id }; this.render(); this.inspect(true); },
@@ -89,6 +90,25 @@ export class Editor {
   }
   destroy() { cancelAnimationFrame(this._rf); this.scene?.destroy(); this.ro.disconnect(); window.removeEventListener("keydown", this._key); this.el.remove(); this.styleEl.remove(); }
   get level() { return this.plan.levels[this.levelIx]; }
+  /** The floor used as a guide: the one below, or above for the lowest. */
+  get guide() { const L = this.plan.levels, has = (l) => (l?.rooms.length ? l : null); return has(L[this.levelIx - 1]) || has(L[this.levelIx + 1]); }
+  goLevel(i) { this.levelIx = i; this.sel = this.draft = this.ghost = null; if (["place", "calib", "scale", "picmove", "floormove"].includes(this.tool)) this.setTool("select"); this.scene ? this.render() : this.fit(); this.inspect(); }
+  _floors() {
+    const L = this.plan.levels, k = L.length > 1 ? `${this.levelIx}|${L.map((l) => l.name).join("|")}` : ""; if (k === this._fk) return; this._fk = k; this.fl.textContent = "";
+    if (k) L.forEach((l, i) => { mk("button", i === this.levelIx ? "on" : "", this.fl, l.name).onclick = () => this.goLevel(i); });
+  }
+  /** Everything drawn on a floor, moved together. */
+  _shiftLevel(L, B, dx, dy) {
+    const mv = (p) => [p[0] + dx, p[1] + dy];
+    L.rooms = B.rooms.map((r) => ({ ...r, poly: r.poly.map(mv), ...(r.label ? { label: mv(r.label) } : {}) })); L.openings = B.openings.map((o) => ({ ...o, a: mv(o.a), b: mv(o.b) })); L.items = B.items.map((i) => ({ ...i, x: i.x + dx, y: i.y + dy }));
+    if (B.bg) L.bg = { ...B.bg, x: B.bg.x + dx, y: B.bg.y + dy }; if (B.robot) L.robot = [...B.robot.slice(0, 4), B.robot[4] + dx, B.robot[5] + dy];
+  }
+  /** Move a floor by hand: corners stick to those of the guide. */
+  _moveLevel(D, p) {
+    let dx = Math.round((p[0] - this.down[0]) / 10) * 10, dy = Math.round((p[1] - this.down[1]) / 10) * 10, bx = 11 / this.v.s, by = bx, sx = 0, sy = 0; const G = (this.guide?.rooms || []).flatMap((r) => r.poly);
+    for (const r of D.base.rooms) for (const q of r.poly) for (const g of G) { const x = g[0] - q[0] - dx, y = g[1] - q[1] - dy; if (Math.abs(x) < bx) { bx = Math.abs(x); sx = x; } if (Math.abs(y) < by) { by = Math.abs(y); sy = y; } }
+    this._shiftLevel(this.level, D.base, dx + sx, dy + sy);
+  }
   get lines() { return wallLines(this.level.rooms); }
 
   // --------------------------------------------------------------- history
@@ -132,7 +152,7 @@ export class Editor {
 
   /** Align on neighbours first, on a 5 cm grid otherwise. */
   snap(p, skip = [], from) {
-    const T = 11 / this.v.s, out = [...p], G = []; let bx = T, by = T; const all = this.level.rooms.flatMap((r) => r.poly.map((q, i) => ({ q, k: `${r.id}:${i}` }))).filter((o) => !skip.includes(o.k)).map((o) => o.q); if (from) all.push(from);
+    const T = 11 / this.v.s, out = [...p], G = []; let bx = T, by = T; const all = this.level.rooms.flatMap((r) => r.poly.map((q, i) => ({ q, k: `${r.id}:${i}` }))).filter((o) => !skip.includes(o.k)).map((o) => o.q); if (from) all.push(from); all.push(...(this.guide?.rooms || []).flatMap((r) => r.poly));
     for (const q of all) { if (Math.abs(q[0] - p[0]) < bx) { bx = Math.abs(q[0] - p[0]); out[0] = q[0]; G[0] = q; } if (Math.abs(q[1] - p[1]) < by) { by = Math.abs(q[1] - p[1]); out[1] = q[1]; G[1] = q; } }
     for (const r of this.level.rooms) if (!skip.some((k) => k.startsWith(r.id + ":"))) r.poly.forEach((a, i) => { const b = r.poly[(i + 1) % r.poly.length], q = project(p, a, b); if (q.d < T) { if (Math.abs(a[0] - b[0]) < 2 && !G[0]) { out[0] = a[0]; G[0] = a; } if (Math.abs(a[1] - b[1]) < 2 && !G[1]) { out[1] = a[1]; G[1] = a; } } });
     if (!G[0]) out[0] = Math.round(out[0] / 50) * 50; if (!G[1]) out[1] = Math.round(out[1] / 50) * 50;
@@ -141,7 +161,7 @@ export class Editor {
 
   // --------------------------------------------------------------- drawing
   render() {
-    if (this.scene) return this._sync();
+    this._floors(); if (this.scene) return this._sync();
     const { x, y, s } = this.v, w = this.bd.clientWidth, h = this.bd.clientHeight, px = 1 / s, L = this.level; if (!w) return;
     const col = getComputedStyle(this.el), ink = col.getPropertyValue("--primary-text-color").trim() || "#1c1c1c", acc = col.getPropertyValue("--primary-color").trim() || "#03a9f4", o = [];
     this.svg.setAttribute("viewBox", `${x} ${y} ${w * px} ${h * px}`);
@@ -151,6 +171,11 @@ export class Editor {
     for (const r of L.rooms) o.push(`<polygon points="${P(r.poly)}" fill="${TINT[r.floor] || (r.outdoor ? TINT.concrete : TINT.wood)}" fill-opacity="${trans}" ${sel === r ? `stroke="${acc}" stroke-width="${6 * px}"` : ""}/>`);
     const cut = compile({ rooms: L.rooms, openings: L.openings, items: [] });
     for (const q of cut.walls) o.push(`<path d="M${q.a.join()}L${q.b.join()}" stroke="${q.rail ? "#8793a3" : "#3c4250"}" stroke-width="${q.rail ? 50 : 130}" stroke-linecap="square"/>`);
+    // Dashed: the neighbouring floor, and the stairs that come up from below.
+    if (this.guide) {
+      for (const r of this.guide.rooms) o.push(`<polygon points="${P(r.poly)}" fill="none" stroke="${acc}" stroke-opacity=".75" stroke-width="${2 * px}" stroke-dasharray="${7 * px} ${5 * px}"/>`);
+      for (const i of this.plan.levels[this.levelIx - 1]?.items || []) if (i.type === "stairs" && i.up !== false) { const F = frame(i), st = stairSteps(i); o.push(st.map((q) => `<polygon points="${P(q.q.map((a) => F(a[0], a[1])))}" fill="${acc}" fill-opacity=".14" stroke="${acc}" stroke-opacity=".7" stroke-width="${1.2 * px}"/>`).join("")); }
+    }
     for (const q of cut.openings) o.push(this._openingSvg(q, px, sel && sel.id === q.id, acc));
     for (const i of L.items) o.push(this._itemSvg(i, px, sel === i, acc, ink));
     for (const r of L.rooms) { const c = r.label || centroid(r.poly), sz = clamp(13 * px, 90, 420); o.push(`<text x="${c[0]}" y="${c[1]}" font-size="${sz}" text-anchor="middle" fill="#20242e" stroke="#fff" stroke-width="${sz * 0.22}" stroke-opacity=".75" paint-order="stroke" font-weight="600">${esc(r.name)}<tspan x="${c[0]}" dy="${sz * 1.15}" font-weight="400" font-size="${sz * 0.82}">${(Math.abs(area(r.poly)) / 1e6).toFixed(1).replace(".", ",")} m²</tspan></text>`); }
@@ -174,9 +199,14 @@ export class Editor {
   }
   _itemSvg(i, px, on, acc, ink, ghost) {
     const def = CATALOG[i.type]; if (!def) return ""; const [w, d] = this._dims(i), lit = def.g === "light" || def.g === "sensor", round = lit || ["table_round", "speaker", "humidifier", "plant", "vacuum", "purifier", "fan"].includes(i.type), c = lit ? "#ffc24d" : i.color || (def.g === "furniture" || def.g === "kitchen" || def.g === "bath" ? "#ffffff" : "#aebfe6"), sw = `stroke="${on ? acc : "#4a5162"}" stroke-width="${(on ? 2.5 : 1.3) * px}"`;
-    const body = i.type === "pendant" ? pendantLamps({ ...i, w, d }).lamps.map((l) => `<circle cx="${l.u}" cy="${l.v}" r="${l.r}" fill="${c}" fill-opacity=".9" ${sw}/>`).join("") : round ? `<ellipse rx="${w / 2}" ry="${d / 2}" fill="${c}" fill-opacity=".9" ${sw}/>` : `<rect x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="${Math.min(60, d * 0.15)}" fill="${c}" fill-opacity=".9" ${sw}/><path d="M${-w / 2},${-d / 2}h${w}" stroke="${on ? acc : "#4a5162"}" stroke-width="${3 * px}"/>`;
+    const body = i.type === "pendant" ? pendantLamps({ ...i, w, d }).lamps.map((l) => `<circle cx="${l.u}" cy="${l.v}" r="${l.r}" fill="${c}" fill-opacity=".9" ${sw}/>`).join("") : i.type === "stairs" ? this._stairSvg({ ...i, w, d }, c, sw, px) : round ? `<ellipse rx="${w / 2}" ry="${d / 2}" fill="${c}" fill-opacity=".9" ${sw}/>` : `<rect x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="${Math.min(60, d * 0.15)}" fill="${c}" fill-opacity=".9" ${sw}/><path d="M${-w / 2},${-d / 2}h${w}" stroke="${on ? acc : "#4a5162"}" stroke-width="${3 * px}"/>`;
     const show = Math.max(w, d) / px > 58 || on, linked = i.entity || i.asleep;
     return `<g transform="translate(${i.x} ${i.y}) rotate(${i.rot || 0})">${body}${i.type === "camera" ? `<path d="M0,0L-420,620H420Z" fill="#7aa7ff" fill-opacity=".35"/>` : ""}${linked ? `<circle cx="${w / 2}" cy="${-d / 2}" r="${5 * px}" fill="#2ebd6b" stroke="#fff" stroke-width="${1.5 * px}"/>` : ""}</g>${show && !ghost ? `<text x="${i.x}" y="${i.y + 4 * px}" font-size="${11 * px}" text-anchor="middle" fill="#20242e" stroke="#fff" stroke-width="${2.5 * px}" stroke-opacity=".8" paint-order="stroke">${esc(i.name || nm(def.n))}</text>` : ""}`;
+  }
+  /** Steps, and an arrow that points up. */
+  _stairSvg(i, c, sw, px) {
+    const st = stairSteps(i), mid = st.map((s) => centroid(s.q)), n = mid.length, a = mid[n - 1], b = mid[n - 2], an = Math.atan2(a[1] - b[1], a[0] - b[0]), tip = (t) => `L${a[0] - Math.cos(an + t) * 150},${a[1] - Math.sin(an + t) * 150}`;
+    return st.map((s) => `<polygon points="${s.q.map((q) => q.join()).join(" ")}" fill="${c}" fill-opacity=".9" ${sw}/>`).join("") + `<path d="M${mid.map((q) => q.join()).join("L")}M${a.join()}${tip(0.6)}M${a.join()}${tip(-0.6)}" fill="none" stroke="#4a5162" stroke-width="${1.8 * px}"/>`;
   }
   _dims(i) { const c = CATALOG[i.type], s = c.size ? c.size(i) : c.s; return [i.w || s[0], i.d || s[1]]; }
   _handles(i) { const [w, d] = this._dims(i), F = frame(i), out = 30 / this.v.s; return { c: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => F((a * w) / 2, (b * d) / 2)), t: F(0, d / 2), r: F(0, d / 2 + out) }; }
@@ -203,6 +233,7 @@ export class Editor {
       const p = this.pos(e), tap = Date.now(); this.down = p; this.guides = []; const dbl = tap - last < 380 && dist(lastAt, [e.clientX, e.clientY]) < 12; last = tap; lastAt = [e.clientX, e.clientY]; this.pdrag = { pan: 1, c: [e.clientX, e.clientY], v: { ...this.v } };
       if (e.button === 1 || this.tool === "settings") { this.drag = this.pdrag; return; }
       if (this.tool === "rect") { const q = this.snap(p); this.draft = { rect: [q, q] }; this.drag = { t: "rect" }; return; }
+      if (this.tool === "floormove") { this.mark(); this.drag = { t: "floor", base: JSON.parse(JSON.stringify(this.level)) }; return; }
       if (this.tool === "picmove" && this.level.bg) { this.mark(); this.drag = { t: "pic", o: { ...this.level.bg } }; return; }
       if (this.tool !== "select") { this.drag = { t: "tap" }; return; }
       const h = this.hit(p);
@@ -224,6 +255,7 @@ export class Editor {
       if (D.pan) { D.on = far; if (far) { this.v.x = D.v.x - (e.clientX - D.c[0]) / D.v.s; this.v.y = D.v.y - (e.clientY - D.c[1]) / D.v.s; this.render(); } return; }
       if (D.t === "rect") { this.draft.rect[1] = this.snap(p); this.render(); return; }
       if (D.t === "tap") { if (this.ghost) this._ghostAt(p); return; }
+      if (D.t === "floor") { this._moveLevel(D, p); D.done = 1; this.render(); return; }
       if (D.t === "pic") { this.level.bg.x = D.o.x + p[0] - this.down[0]; this.level.bg.y = D.o.y + p[1] - this.down[1]; D.done = 1; this.render(); return; }
       if (!far) return; if (D.lock) { this.drag = { ...this.pdrag, on: 1 }; return; }
       if (!D.done) { this.past.push(JSON.stringify({ ...this.plan, levels: this.plan.levels.map((l, i) => (i === this.levelIx ? D.base : l)) })); this.future = []; D.done = 1; } D.on = 1; this._dragTo(D, p); this.render();
@@ -353,14 +385,15 @@ export class Editor {
     if (def.dom.length || def.any) this.pick(tr("entity"), i.entity, def.any ? null : def.dom, null, (v) => (i.entity = v));
     for (const x of def.x || []) this.pick(tr(`x_${x.k}`), i[x.k], x.dom, x.dc, (v) => (i[x.k] = v)); if (i.power) this.text(tr("threshold"), i.threshold ?? 8, (v) => (i.threshold = v), { type: "number" });
     if (i.type === "vacuum" && i.map) { const p = this.robotPos(i.map); if (!this.level.robot || !p) mk("p", "mu", this.in, p ? tr("livePos") : tr("noPos")); if (p) this.button(tr("calib"), () => { this.cal = { id: i.map, pts: [] }; const s = this.sel; this.setTool("calib"); this.sel = s; this.help(tr("calib1")); }, this.level.robot ? "" : "p", "mdi:crosshairs-gps"); }
-    this.choice(tr("type"), i.type, Object.entries(CATALOG).filter(([, c]) => c.g === def.g).map(([k, c]) => [k, nm(c.n)]).sort((a, b) => a[1].localeCompare(b[1])), (v) => { const n = def.row && CATALOG[v].row ? i.n || def.row : 0; i.type = v; for (const k of ["w", "d", "h", "n", "rep", "layout", "shade", "flip"]) delete i[k]; if (n) i.n = v === "pendant" ? Math.min(n, 3) : n; });
+    this.choice(tr("type"), i.type, Object.entries(CATALOG).filter(([, c]) => c.g === def.g).map(([k, c]) => [k, nm(c.n)]).sort((a, b) => a[1].localeCompare(b[1])), (v) => { const n = def.row && CATALOG[v].row ? i.n || def.row : 0; i.type = v; for (const k of ["w", "d", "h", "n", "rep", "layout", "shade", "shape", "up", "flip"]) delete i[k]; if (n) i.n = v === "pendant" ? Math.min(n, 3) : n; });
     const set = (k) => (v) => { i[k] = typeof v === "number" ? clamp(Math.round(v), 1, 12) : v; if (def.size) delete i.w, delete i.d; }, opts = (o) => Object.entries(o).map(([k, n]) => [k, nm(n)]);
-    if (def.size) { const t = mk("div", "two", this.in); this.choice(tr("layout"), i.layout || "line", opts(PENDANT.layouts), set("layout"), t); this.choice(tr("shade"), i.shade || "cone", opts(PENDANT.shades), (v) => (i.shade = v), t); this.text(tr("lampEach"), i.n || 1, set("n"), { type: "number", keep: false, parent: t }); this.text(tr("fixtures"), i.rep || 1, set("rep"), { type: "number", keep: false, parent: t }); }
+    if (i.type === "stairs") { this.choice(tr("type"), i.shape || "straight", opts(STAIRS), (v) => { i.shape = v; delete i.w; delete i.d; }); if (this.plan.levels[this.levelIx + 1]) { this.check(tr("stairUp"), i.up !== false, (v) => (i.up = v)); if (i.up !== false) mk("p", "mu", this.in, tr("stairHelp")); } }
+    else if (def.size) { const t = mk("div", "two", this.in); this.choice(tr("layout"), i.layout || "line", opts(PENDANT.layouts), set("layout"), t); this.choice(tr("shade"), i.shade || "cone", opts(PENDANT.shades), (v) => (i.shade = v), t); this.text(tr("lampEach"), i.n || 1, set("n"), { type: "number", keep: false, parent: t }); this.text(tr("fixtures"), i.rep || 1, set("rep"), { type: "number", keep: false, parent: t }); }
     else if (def.row) this.text(tr("lampCount"), i.n || def.row, set("n"), { type: "number", keep: false });
     this.text(tr("name"), i.name, (v) => (i.name = v || undefined), { ph: nm(def.n) });
     const t = mk("div", "two", this.in); this.text(tr("width"), Math.round(w / 10), (v) => (i.w = clamp(v * 10, 50, 20000)), { type: "number", parent: t }); this.text(tr("depth"), Math.round(d / 10), (v) => (i.d = clamp(v * 10, 30, 20000)), { type: "number", parent: t }); this.text(tr("rotation"), i.rot || 0, (v) => (i.rot = ((v % 360) + 360) % 360), { type: "number", parent: t }); this.text(tr("height"), i.h ? Math.round(i.h / 10) : "", (v) => (i.h = v ? clamp(v * 10, 10, 3000) : undefined), { type: "number", empty: 1, parent: t });
     if (["furniture", "kitchen", "bath", "machine"].includes(def.g) || def.size) { const f = this.field(tr("color")), c = mk("input", "", f); c.type = "color"; c.value = i.color || "#c4baaa"; c.onchange = () => this.edit(() => (i.color = c.value)); if (i.color) { const b = mk("button", "", f, ` ${tr("reset")}`); b.style.cssText = "margin-left:12px;text-decoration:underline"; b.onclick = (e) => { e.preventDefault(); this.edit(() => delete i.color); }; } }
-    if (i.type === "sofa_corner") this.button(tr("mirror"), () => this.edit(() => (i.flip = !i.flip)), "", "mdi:flip-horizontal");
+    if (i.type === "sofa_corner" || (i.type === "stairs" && i.shape && i.shape !== "straight")) this.button(tr("mirror"), () => this.edit(() => (i.flip = !i.flip)), "", "mdi:flip-horizontal");
     this.pick(tr("showIf"), i.show, ["input_boolean", "binary_sensor", "switch", "person"], null, (v) => (i.show = v)); if (i.entity && !def.lamp) this.text(tr("onStates"), i.on_states, (v) => (i.on_states = v || undefined), { ph: "running, washing" });
     this.button(tr("rotPic"), () => this.edit(() => (i.rot = ((i.rot || 0) + 90) % 360)), "", "mdi:rotate-right");
     this.button(tr("duplicate"), () => { const n = { ...i, id: uid(), x: i.x + 300, y: i.y + 300 }; this.edit(() => { this.level.items.push(n); this.sel = { kind: "item", id: n.id }; }, true); this.inspect(true); }, "", "mdi:content-copy"); this.button(tr("delete"), () => this.remove(), "d", "mdi:delete-outline");
@@ -392,8 +425,12 @@ export class Editor {
     this.title(tr("settings"), "mdi:cog-outline"); const P = this.plan; this.text(tr("planName"), P.name, (v) => (P.name = v)); this.text(tr("north"), P.north ?? 0, (v) => (P.north = ((v % 360) + 360) % 360), { type: "number" }); mk("p", "mu", this.in, tr("northHelp"));
     this.pick(tr("weather"), P.weather, ["weather"], null, (v) => (P.weather = v)); mk("h3", "", this.in, tr("people")); for (const id of Object.keys(this.hass.states).filter((i) => i.startsWith("person."))) this.check(this.hass.states[id].attributes.friendly_name || id, (P.people || []).includes(id), (v) => { P.people = (P.people || []).filter((q) => q !== id); if (v) P.people.push(id); });
     const r = mk("input", "", this.field(tr("wallHeight"))); r.type = "range"; r.min = 300; r.max = 2400; r.step = 50; r.value = P.wall || 1050; r.onchange = () => this.edit(() => (P.wall = +r.value), true);
-    mk("h3", "", this.in, tr("levels")); P.levels.forEach((l, i) => { const b = this.button(l.name, () => { this.levelIx = i; this.sel = null; this.fit(); this.inspect(); }, i === this.levelIx ? "p" : ""); b.style.justifyContent = "flex-start"; }); this.text(tr("name"), this.level.name, (v) => (this.level.name = v || tr("level")), { keep: false });
-    this.button(tr("addLevel"), () => { this.edit(() => { P.levels.push({ id: uid(), name: `${tr("level")} ${P.levels.length}`, rooms: [], openings: [], items: [] }); this.levelIx = P.levels.length - 1; }); this.fit(); }, "", "mdi:layers-plus"); if (P.levels.length > 1) this.button(tr("delLevel"), async () => { if (await this.confirm(`${tr("delLevel")} (${this.level.name})`)) { this.edit(() => { P.levels.splice(this.levelIx, 1); this.levelIx = 0; }); this.fit(); } }, "d");
+    mk("h3", "", this.in, tr("levels")); [...P.levels.keys()].reverse().forEach((i) => { const l = P.levels[i], b = this.button(l.name, () => this.goLevel(i), i === this.levelIx ? "p" : ""); b.style.justifyContent = "flex-start"; }); this.text(tr("name"), this.level.name, (v) => (this.level.name = v || tr("level")), { keep: false });
+    const fresh = (name) => ({ id: uid(), name, rooms: [], openings: [], items: [] }), G = this.guide;
+    if (G && !this.level.rooms.length) this.button(tr("copyWalls"), () => { this.edit(() => { this.level.rooms = G.rooms.filter((r) => !r.outdoor).map((r, n) => ({ id: uid(), name: `${tr("newRoom")} ${n + 1}`, floor: r.floor || "wood", poly: r.poly.map((q) => [...q]) })); }); this.fit(); }, "p", "mdi:content-copy");
+    if (G && this.level.rooms.length) this.button(tr("moveLevel"), () => { this.setTool("floormove"); this.help(tr("helpMoveLevel")); }, "", "mdi:cursor-move");
+    this.button(tr("addLevel"), () => { this.edit(() => { P.levels.splice(this.levelIx + 1, 0, fresh(`${tr("level")} ${this.levelIx + 1}`)); this.levelIx++; }); this.fit(); }, "", "mdi:layers-plus");
+    this.button(tr("addBelow"), () => { this.edit(() => { P.levels.splice(this.levelIx, 0, fresh(this.levelIx ? tr("level") : tr("basement"))); }); this.fit(); }, "", "mdi:layers-plus"); if (P.levels.length > 1) this.button(tr("delLevel"), async () => { if (await this.confirm(`${tr("delLevel")} (${this.level.name})`)) { this.edit(() => { P.levels.splice(this.levelIx, 1); this.levelIx = Math.max(0, this.levelIx - 1); }); this.fit(); } }, "d");
     mk("h3", "", this.in, "Home in Motion"); this.button(tr("startRobot"), () => this.importRobot(), "", "mdi:robot-vacuum"); this.button(tr("exportPlan"), () => { const a = mk("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify({ ...P, app: "home-in-motion" }, null, 1)], { type: "application/json" })); a.download = "home-in-motion.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }, "", "mdi:download"); this.button(tr("importPlan"), () => this.importFile(), "", "mdi:upload");
     this.button(tr("resetPlan"), async () => { if (await this.confirm(tr("resetSure"))) { P.levels.forEach((l) => { if (this.images[l.id]) { delete this.images[l.id]; this.onImage(l.id, null); } }); this.edit(() => { P.levels = [{ id: uid(), name: tr("ground"), rooms: [], openings: [], items: [] }]; this.levelIx = 0; }); this.fit(); } }, "d", "mdi:delete-outline");
   }

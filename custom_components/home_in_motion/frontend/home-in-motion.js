@@ -57,7 +57,7 @@ class HomeInMotionPanel extends HTMLElement {
     // A long press on the dashboard card lands here with the object to edit.
     const q = new URLSearchParams(location.search), id = q.get("edit"); if (id && this.admin && location.pathname.startsWith("/home-in-motion")) { history.replaceState(history.state, "", location.pathname); this.scene.setLevel(Math.max(0, p.levels.findIndex((l) => l.items?.some((i) => i.id === id)))); this._editHere(id); } }
   /** Edit in 3D, from the same point of view. */
-  _editHere(id) { const { yaw, pitch, zoom, levelIx } = this.scene, ed = this._edit(structuredClone(store.plan)); ed.levelIx = levelIx; if (id) ed.sel = { kind: "item", id }; if (id && !ed.get(ed.sel)) ed.sel = null; ed.set3d(true, { yaw, pitch, zoom }); ed.inspect(true); }
+  _editHere(id) { const { yaw, pitch, zoom, levelNow } = this.scene, at = store.plan.levels.findIndex((l) => l.items?.some((i) => i.id === id)), levelIx = at < 0 ? levelNow : at, ed = this._edit(structuredClone(store.plan)); ed.levelIx = levelIx; if (id) ed.sel = { kind: "item", id }; if (id && !ed.get(ed.sel)) ed.sel = null; ed.set3d(true, { yaw, pitch, zoom }); ed.inspect(true); }
   _startPage() {
     this._clear(); this.mode = "start"; this._bar("Home in Motion"); const s = mk("div", "", mk("div", "st", this.body)); if (!this.admin) { mk("p", "", s, tr("empty")); return; }
     mk("h2", "", s, tr("startTitle")); mk("p", "", s, tr("startText")); const g = mk("div", "g", s), add = (i, k, f) => { const b = mk("button", "", g); icon(i, b); mk("b", "", b, tr(k)); mk("span", "", b, tr(k + "T")); b.onclick = f; };
@@ -78,13 +78,13 @@ class HomeInMotionPanel extends HTMLElement {
 }
 
 class HomeInMotionCard extends HTMLElement {
-  setConfig(c) { this.c = c || {}; if (this.scene && this.c.level != null) this.scene.setLevel(this._lv()); this._size(); }
+  setConfig(c) { this.c = c || {}; if (this.scene) this.scene.setLevel(this._lv()); this._size(); }
   set hass(h) { this._h = h; setLang(lang(h)); if (this.scene) this.scene.setHass(h); else if (this.isConnected) this._go(); }
   set isPanel(v) { this._pn = v; this._size(); } set layout(v) { this._ly = v; this._size(); }
   connectedCallback() { this._f ||= () => this._draw(); store.subs.add(this._f); if (this._h) this._go(); }
   disconnectedCallback() { store.subs.delete(this._f); this.scene?.destroy(); this.scene = null; this.busy = 0; if (this.box) this.box.textContent = ""; }
   _size() { if (!this.box) return; const p = this._pn || this._ly === "panel"; this.box.style.height = this.c.height ? (isNaN(this.c.height) ? this.c.height : `${this.c.height}px`) : p ? "calc(100dvh - var(--header-height,56px) - var(--safe-area-inset-top,env(safe-area-inset-top,0px)) - var(--safe-area-inset-bottom,env(safe-area-inset-bottom,0px)) - 2px)" : this._ly === "grid" ? "100%" : "480px"; this.box.style.borderRadius = p ? "0" : ""; this.box.style.border = p ? "0" : ""; this.style.height = this._ly === "grid" ? "100%" : ""; }
-  _lv() { const l = store.plan?.levels || [], i = typeof this.c.level === "number" ? this.c.level : l.findIndex((q) => q.name === this.c.level || q.id === this.c.level); return Math.max(0, i); }
+  _lv() { if (this.c.level == null || this.c.level === "all") return "all"; const l = store.plan?.levels || [], i = typeof this.c.level === "number" ? this.c.level : l.findIndex((q) => q.name === this.c.level || q.id === this.c.level); return Math.max(0, i); }
   async _go() { if (this.busy) return; this.busy = 1; if (!this.box) { const r = this.attachShadow({ mode: "open" }); r.innerHTML = "<style>:host{display:block}ha-card{display:block;overflow:hidden;position:relative;min-height:240px;box-sizing:border-box}.e{padding:24px;display:grid;gap:12px;justify-items:start}a{color:var(--primary-color)}</style>"; this.box = mk("ha-card", "", r); this._size(); } try { await store.load(this._h); this._draw(); } catch (e) { this.box.textContent = e.message || String(e); } }
   _draw() { if (!this.box || !this.isConnected || store.plan === undefined) return; this.scene?.destroy(); this.scene = null; this.box.textContent = ""; const p = store.plan; if (!p?.levels?.some((l) => l.rooms?.length)) { const e = mk("div", "e", this.box); mk("div", "", e, tr("empty")); const a = mk("a", "", e, tr("openEditor")); a.href = "/home-in-motion"; return; } this.scene = new Scene(this.box); this.scene.setPlan(cleanPlan(p)); if (this.c.level != null) this.scene.setLevel(this._lv()); if (this._h) this.scene.setHass(this._h); if (this._h?.user?.is_admin) this.scene.onHold = (id) => { history.pushState(null, "", `/home-in-motion?edit=${encodeURIComponent(id)}`); window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } })); }; }
   getCardSize() { return 9; }
