@@ -77,6 +77,7 @@ const OFF = 90;
 export function wallLines(rooms) {
   const lines = [];
   for (const r of rooms) {
+    if (r.outdoor && r.fence === false) continue;
     for (let i = 0; i < r.poly.length; i++) {
       const a = r.poly[i], b = r.poly[(i + 1) % r.poly.length], l = dist(a, b);
       if (l < 20) continue;

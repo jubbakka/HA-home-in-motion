@@ -2,8 +2,9 @@
 import { compile, frame, paintOrder, labelPoint, project, clamp, lerp, dist, bounds, inside } from "./geometry.js";
 import { CATALOG, STAIR_RISE, stairSteps, isActive, phaseOf, minutesOf } from "./items.js";
 import { tr, nm, isFr } from "./i18n.js";
+import { roofOf, drawRoof, drawFlow } from "./roof.js";
 
-const WALL = [226, 222, 214], RAIL = [120, 135, 150], THICK = 130, SLAB = 240;
+const WALL = [226, 222, 214], RAIL = [120, 135, 150], THICK = 130, SLAB = 240, FULL = 2500, LINTEL = 2150;
 const FLOORS = { wood: "#b98d5e", tiles: "#8ea6b8", carpet: "#b9b2a6", concrete: "#a7a9ab", grass: "#7f9f6a", deck: "#8d7a62" };
 const SCALE = {
   t: [[16, 43, 108, 255], [19, 53, 195, 232], [21, 79, 207, 122], [22.5, 243, 200, 59], [24, 245, 138, 52], [26, 229, 56, 46]],
@@ -78,7 +79,7 @@ export class Scene {
     root.append(style, this.el);
     this.sunEl = el("sn", this.el); this.wx = el("wx", this.el); this.cv = el("", this.el, "canvas"); this.g = this.cv.getContext("2d");
     this.lay = el("", this.el); this.hud = el("hud", this.el); this.lvEl = el("lv", this.el); this.ct = el("ct", this.el); this.sh = el("sh", this.el); this.lg = el("lg", this.el);
-    Object.assign(this, { yaw: null, pitch: 0.92, tilt: 0.92, zoom: 1, focus: null, heat: null, spin: false, all: false, still: matchMedia("(prefers-reduced-motion:reduce)").matches, e: new Map(), trails: {}, levelIx: 0, stack: true, floors: [], edit: null, sel: null, selRoom: null, onHold: null, onLevel: null });
+    Object.assign(this, { yaw: null, pitch: 0.92, tilt: 0.92, zoom: 1, focus: null, heat: null, spin: false, all: false, still: matchMedia("(prefers-reduced-motion:reduce)").matches, e: new Map(), trails: {}, levelIx: 0, stack: true, shut: false, roof: null, floors: [], edit: null, sel: null, selRoom: null, onHold: null, onLevel: null });
     this._controls(); this._pointer();
     this.ro = new ResizeObserver(() => this.kick()); this.ro.observe(this.el);
     this.io = new IntersectionObserver((r) => { this.seen = r[r.length - 1].isIntersecting; if (this.seen) this.kick(); }); this.io.observe(this.el);
@@ -92,14 +93,16 @@ export class Scene {
   num(id) { const v = parseFloat(this.S(id)?.state); return isNaN(v) ? null : v; }
 
   setPlan(plan) { this.plan = plan; this.levelIx = clamp(this.levelIx, 0, Math.max(0, (plan.levels || []).length - 1)); this._build(); }
-  /** Show one floor, or every floor with "all". */
-  setLevel(i) { const was = this.stacked; this.stack = i === "all"; if (!this.stack) this.levelIx = i; this.focus = null; this.trails = {}; if (was !== this.stacked && this.pitch < 1.4) this.yaw = null; this._build(); }
+  /** Show one floor, every floor with "all", or the closed house with "house". */
+  setLevel(i) { const was = this.stacked; if (i === "house" && !this.canShut) i = "all"; this.shut = i === "house"; this.stack = i === "all" || this.shut; if (!this.stack) this.levelIx = i; this.focus = null; this.trails = {}; if (was !== this.stacked && this.pitch < 1.4) this.yaw = null; this._build(); }
   /** Stacked floors read better from lower; an angle chosen by hand is kept. */
-  _tilt() { const t = !this.stacked ? 0.92 : this.el.clientWidth < 600 ? 0.8 : 0.62; if (this.pitch === this.tilt) this.pitch = t; this.tilt = t; }
+  _tilt() { const t = !this.stacked ? 0.92 : this.shut ? 0.5 : this.el.clientWidth < 600 ? 0.8 : 0.62; if (this.pitch === this.tilt) this.pitch = t; this.tilt = t; }
   /** Floors with something on them, from the lowest to the highest. */
   get storeys() { return (this.plan?.levels || []).filter((l) => l.rooms?.length); }
   /** The editor works on one floor at a time. */
-  get stacked() { return this.stack && !this.onLevel && this.storeys.length > 1; }
+  get stacked() { return this.stack && !this.onLevel && (this.storeys.length > 1 || this.canShut); }
+  /** A house with a roof can be looked at from outside, closed. */
+  get canShut() { return !!this.plan?.roof && this.storeys.length > 0; }
   /** Index in the plan of the floor being looked at. */
   get levelNow() { const r = this.focus && this.m?.rooms.find((q) => q.id === this.focus); return r ? r.fl.ix : this.levelIx; }
 
@@ -110,10 +113,13 @@ export class Scene {
     const F = this.floors, all = (k) => F.flatMap((f) => f.m[k]), bx = F.map((f) => f.m.box);
     this.m = F.length > 1 ? { rooms: all("rooms"), openings: all("openings"), box: bounds(bx.flatMap((b) => [[b.x0, b.y0], [b.x1, b.y1]])) } : F[0].m;
     this.items = F.flatMap((f) => f.items);
+    this.roof = this.stacked && this.plan.roof ? roofOf(this.plan.roof, F[F.length - 1].m.rooms) : null;
+    if (this.roof) this.roof.elb = el("o lb", this.lay, "button");
     const L = this.plan.levels, add = (t, on, fn) => { const b = el(on ? "on" : "", this.lvEl, "button"); b.textContent = t; b.onclick = fn; };
     this.lvEl.textContent = "";
-    if (L.length > 1) L.forEach((l, i) => add(l.name, !this.stacked && i === this.levelIx, () => (this.onLevel ? this.onLevel(i) : this.setLevel(i))));
-    if (!this.onLevel && this.storeys.length > 1) add(tr("allLevels"), this.stacked, () => this.setLevel("all"));
+    if (L.length > 1 || this.canShut) L.forEach((l, i) => add(l.name, !this.stacked && i === this.levelIx, () => (this.onLevel ? this.onLevel(i) : this.setLevel(i))));
+    if (!this.onLevel && (this.storeys.length > 1 || this.canShut)) add(tr("allLevels"), this.stacked && !this.shut, () => this.setLevel("all"));
+    if (!this.onLevel && this.canShut) add(tr("house"), this.shut, () => this.setLevel("house"));
     if (this.hass) this.update(true);
   }
 
@@ -121,16 +127,18 @@ export class Scene {
   _floorOf(level, i) {
     const M = compile(level), H = this.H, ix = this.plan.levels.indexOf(level), f = { level, i, ix, m: M, wallPrims: [], lamps: [], holes: [], order: null };
     // Walls are cut in short pieces so that the light can vary along them.
-    const piece = (a, b, u, t, z0, z1, c) => {
+    const piece = (a, b, u, t, z0, z1, c, more) => {
       const L = dist(a, b), n = Math.max(1, Math.round(L / 900));
       for (let i = 0; i < n; i++) {
         const s = (L * i) / n - (i ? 0 : t / 2 - 1), e = (L * (i + 1)) / n + (i === n - 1 ? t / 2 - 1 : 0), w = [-u[1] * t / 2, u[0] * t / 2];
         const P = [a[0] + u[0] * s, a[1] + u[1] * s], Q = [a[0] + u[0] * e, a[1] + u[1] * e];
-        f.wallPrims.push({ p: [[P[0] - w[0], P[1] - w[1]], [Q[0] - w[0], Q[1] - w[1]], [Q[0] + w[0], Q[1] + w[1]], [P[0] + w[0], P[1] + w[1]]], z0, z1, c, wall: 1, at: [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2] });
+        f.wallPrims.push({ p: [[P[0] - w[0], P[1] - w[1]], [Q[0] - w[0], Q[1] - w[1]], [Q[0] + w[0], Q[1] + w[1]], [P[0] + w[0], P[1] + w[1]]], z0, z1, c, wall: 1, ...more, join: [i < n - 1, i > 0], at: [(P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2] });
       }
     };
-    for (const w of M.walls) piece(w.a, w.b, w.u, w.rail ? 50 : THICK, 0, w.rail ? Math.min(650, H) : H, w.rail ? RAIL : WALL);
-    for (const o of M.openings) if (o.type === "window" || o.type === "french") piece(o.a, o.b, o.u, THICK - 4, 0, o.type === "french" ? 60 : Math.min(380, H), WALL);
+    for (const w of M.walls) piece(w.a, w.b, w.u, w.rail ? 50 : THICK, 0, w.rail ? Math.min(650, H) : H, w.rail ? RAIL : WALL, w.rail ? null : { low: H, high: FULL });
+    for (const o of M.openings) if (o.type === "window" || o.type === "french") piece(o.a, o.b, o.u, THICK - 4, 0, o.type === "french" ? 60 : Math.min(380, H), WALL, o.type === "french" ? null : { low: Math.min(380, H), high: 900 });
+    // Above windows and doors, once the house is closed.
+    for (const o of M.openings) if (o.type !== "passage") piece(o.a, o.b, o.u, THICK - 4, LINTEL, FULL, WALL, { lintel: 1 });
     // Stairs of the floor below come out through a hole, with a railing where there is no wall.
     for (const s of this.plan.levels[ix - 1]?.items || []) {
       if (s.type !== "stairs" || s.up === false || !M.roomAt([s.x, s.y])) continue;
@@ -225,11 +233,17 @@ export class Scene {
     H.push(["mdi:lightbulb", lights ? `${lights} ${tr(lights > 1 ? "lightsOn" : "lightOn")}` : tr("allOff"), ""]);
     const ppl = (this.plan.people || []).filter(S);
     if (ppl.length) { const at = ppl.filter((p) => S(p).state === "home").map((p) => S(p).attributes.friendly_name || p); H.unshift(["mdi:account", at.length ? (at.length > 1 ? at.slice(0, -1).join(", ") + ` ${tr("and")} ` : "") + at[at.length - 1] : tr("nobody"), ""]); }
+    if (this.plan.roof) {
+      const kw = (v) => (v >= 1000 ? `${(v / 1000).toFixed(1).replace(".", isFr() ? "," : ".")} kW` : `${Math.round(v)} W`), arr = this.plan.roof.solar || [];
+      const W = arr.reduce((a, q) => a + this._watts(q), 0), day = arr.map((q) => q.today).find((q) => S(q));
+      if (arr.some((q) => S(q.power))) H.unshift(["mdi:solar-power-variant", `${tr("solar")} · ${kw(W)}`, W > 50 ? "y" : "", arr[0].power]);
+      if (this.roof) { const e = this.roof.elb; e.textContent = tr("solar"); el("", e, "b").textContent = kw(W); if (day) el("", e, "span").textContent = `${fmt(day, 1)} kWh ${tr("today")}`; e.style.display = arr.length ? "" : "none"; e.onclick = () => arr[0]?.power && this._info(arr[0].power); }
+    }
     const w = S(this.plan.weather), sk = w && SKY[w.state];
     if (sk) { const ws = w.attributes.wind_speed; H.unshift([`mdi:${sk[2]}`, sk[isFr() ? 0 : 1] + (ws >= 20 ? ` · ${tr("wind")} ${Math.round(ws)} ${w.attributes.wind_speed_unit || "km/h"}` : ""), "", this.plan.weather]); }
     this.hud.textContent = "";
     for (const [ic, t, c, id] of H) { const b = el(c, this.hud, "button"); el("", b, "ha-icon").setAttribute("icon", ic); b.append(t); b.onclick = () => id && this._info(id); if (!id) b.style.cursor = "default"; }
-    this.hud.style.right = this.plan.levels.length > 1 && this.el.clientWidth >= 600 ? "150px" : "";
+    this.hud.style.right = (this.plan.levels.length > 1 || this.canShut) && this.el.clientWidth >= 600 ? "150px" : "";
     clearTimeout(this._fd); if (this.items.some((o) => o.type === "feeder" && o.active)) this._fd = setTimeout(() => !this.dead && this.update(), 20000);
     this.alarm = alarm; this._sheet(); this._legend(); this.kick();
   }
@@ -262,6 +276,9 @@ export class Scene {
     this.lg.style.top = this.small ? `${this.hud.offsetTop + this.hud.offsetHeight + 8}px` : "";
     if (this.small && !this.focus) this.pad = Math.max(0, this.lg.offsetTop + this.lg.offsetHeight - 60);
   }
+
+  /** What an array of panels gives right now, in watts. */
+  _watts(q) { const st = this.S(q.power), v = parseFloat(st?.state); return isNaN(v) ? 0 : Math.max(0, /^kw$/i.test(st.attributes.unit_of_measurement || "") ? v * 1000 : v); }
 
   // ---------------------------------------------------------------- actions
   _info(id) { this.el.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: id } })); }
@@ -373,6 +390,7 @@ export class Scene {
     if (cv.width !== Math.round(w * dp) || cv.height !== Math.round(h * dp)) { cv.width = Math.round(w * dp); cv.height = Math.round(h * dp); }
     this.busy = false;
     const foc = M.rooms.find((r) => r.id === this.focus), b = foc ? foc.b : M.box;
+    if (this.yaw == null && this.roof && this.plan.roof.yaw != null) this.yaw = this.plan.roof.yaw;
     if (this.yaw == null) { const bw = M.box.x1 - M.box.x0, bh = M.box.y1 - M.box.y0; const turn = w < 600 ? [0.16, -1.41] : N > 1 ? [0.6, -0.95] : [0.35, -1.2];
       // Stacked floors need height: keep the angle that shows them larger.
       const fit = (a) => { const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)), q = (s * bw + c * bh) * Math.sin(this.pitch); return Math.min(w / (c * bw + s * bh), (h - 90) / (N * (q + 1500 * Math.cos(this.pitch)))); };
@@ -380,15 +398,20 @@ export class Scene {
     const c = Math.cos(this.yaw), s = Math.sin(this.yaw), sp = Math.sin(this.pitch), cp = Math.cos(this.pitch);
     const bw = b.x1 - b.x0 + 500, bh = b.y1 - b.y0 + 500, ew = Math.abs(c) * bw + Math.abs(s) * bh, eh = (Math.abs(s) * bw + Math.abs(c) * bh) * sp + (H + 450) * cp;
     // Floors are pulled apart on the screen, so that none hides the one below, from any angle.
-    const gap = N > 1 ? ((Math.abs(s) * (M.box.x1 - M.box.x0) + Math.abs(c) * (M.box.y1 - M.box.y0)) * sp + (H + 450) * cp) * (0.72 + 0.36 * sp ** 4) : 0;
+    const X = this.roof ? FL[N - 1].m.box : M.box, deep = (Math.abs(s) * (X.x1 - X.x0) + Math.abs(c) * (X.y1 - X.y0)) * sp;
+    const gap = N > 1 ? (deep + (H + 450) * cp) * (0.72 + 0.36 * sp ** 4) : 0;
+    // Closing the house: floors come together, walls grow to their full height, the roof lands on top.
+    const cl = this.ease("cl", this.shut ? 1 : 0, 1500), R = this.roof, wallH = lerp(H, FULL, cl), place = (q) => { const o = FL.map((f) => f.i * lerp(gap, (FULL + SLAB) * cp, q)), last = o[N - 1]; o.roof = last + lerp(R ? (H + 450) * cp + 0.5 * deep : 0, FULL * cp, q); o.top = R ? o.roof + (R.top + 500) * cp - (H + 450) * cp : last; return o; };
+    const off = place(cl), goal = place(this.shut ? 1 : 0);
+    this.lay.style.opacity = 1 - cl; this.lay.style.visibility = cl > 0.98 ? "hidden" : "";
     // On a phone, the room sheet must not hide the room it describes.
-    const low = this.small && foc ? this.sh.offsetHeight + 12 : 0, k0 = Math.min((w * 0.94) / ew, (h - 90 - (this.pad || 0) - low) / (eh + (foc ? 0 : (N - 1) * gap))) * (foc ? 0.72 : 1);
+    const low = this.small && foc ? this.sh.offsetHeight + 12 : 0, k0 = Math.min((w * 0.94) / ew, (h - 90 - (this.pad || 0) - low) / (eh + (foc ? 0 : goal.top))) * (foc ? 0.72 : 1);
     const ox = this.ease("ox", (b.x0 + b.x1) / 2, 600), oy = this.ease("oy", (b.y0 + b.y1) / 2, 600), k = this.ease("k", k0, 600) * this.zoom;
     const cx = w / 2, cy = h / 2 + 20 + (this.pad || 0) / 2 - this.ease("low", low / 2, 600), view = [-s, c], right = [c, s];
     // Looking at a room lifts the floors above it out of the way.
-    const mid = this.ease("mid", foc ? foc.fl.i : (N - 1) / 2, 600);
+    if (foc) this._fi = foc.fl.i; const mid = lerp(off.top / 2, off[Math.min(this._fi || 0, N - 1)], this.ease("mid", foc ? 1 : 0, 600));
     for (const f of FL) {
-      const up = this.ease(`up${f.i}`, foc && f.i > foc.fl.i ? 1 : 0, 600), dy = (f.dy = (mid - f.i) * gap * k - up * h * 1.6); f.gone = up === 1; f.up = up;
+      const up = this.ease(`up${f.i}`, foc && f.i > foc.fl.i ? 1 : 0, 600), dy = (f.dy = (mid - off[f.i]) * k - up * h * 1.6); f.gone = up === 1; f.up = up;
       f.P = (x, y, z) => { const X = x - ox, Y = y - oy; return [cx + (X * c + Y * s) * k, cy + dy + ((Y * c - X * s) * sp - z * cp) * k]; };
       f.unP = (px, py) => { const A = (px - cx) / k, B = (py - cy - dy) / (k * sp); return [ox + A * c - B * s, oy + A * s + B * c]; };
     }
@@ -401,27 +424,49 @@ export class Scene {
     this._sky(day, cond);
     const th = (((sun.azimuth ?? 180) - (this.plan.north || 0)) * Math.PI) / 180, sd = [-Math.sin(th), Math.cos(th)], bright = el0 > 0 ? Math.max(0, 1 - grey * 1.1) * Math.min(1, 0.35 + el0 / 12) : 0;
     if (el0 > -1) {
-      const u = -(sd[0] * c + sd[1] * s), v = -(sd[0] * s - sd[1] * c), lo = clamp(el0 / 14, 0, 1), big = !this.small, sx = cx + u * w * (big ? 0.43 : 0.4), sy = clamp(cy - v * h * 0.4 - Math.sin((el0 * Math.PI) / 180) * h * 0.14, big ? 70 : 130, h - 60), G = Math.round(150 + 94 * lo), B = Math.round(70 + 130 * lo);
+      const u = -(sd[0] * c + sd[1] * s), v = -(sd[0] * s - sd[1] * c), lo = clamp(el0 / 14, 0, 1), big = !this.small, sx = cx + u * w * (big ? 0.43 : 0.4), sy = clamp(cy - v * h * 0.4 - Math.sin((el0 * Math.PI) / 180) * h * 0.14, big ? 70 : 130, lerp(h - 60, h * 0.3, cl)), G = Math.round(150 + 94 * lo), B = Math.round(70 + 130 * lo);
       Object.assign(this.sunEl.style, { display: "block", opacity: (1 - 0.72 * grey).toFixed(2), transform: `translate(${sx.toFixed(1)}px,${sy.toFixed(1)}px) scale(${big ? 1 : 0.72})`, background: `radial-gradient(circle,rgba(255,${G},${B},1) 0 17%,rgba(255,${Math.round(130 + 96 * lo)},${Math.round(60 + 80 * lo)},.45) 30%,transparent 68%)` });
     } else this.sunEl.style.display = "none";
 
     g.setTransform(dp, 0, 0, dp, 0, 0); g.clearRect(0, 0, w, h);
-    const V = { w, h, T, dp, foc, c, s, sp, cx, cy, ox, oy, k, view, right, sd, bright, el0, amb: (0.62 + 0.26 * day) * (1 - 0.08 * grey) };
-    FL.forEach((f, i) => { this._floor(f, V); if (FL[i + 1] && !f.gone) this._shafts(f, FL[i + 1]); });
+    const V = { w, h, T, dp, foc, c, s, sp, cx, cy, ox, oy, k, view, right, sd, bright, el0, cl, wallH, amb: (0.62 + 0.26 * day) * (1 - 0.08 * grey) };
+    FL.forEach((f, i) => { this._floor(f, V); if (FL[i + 1] && !f.gone) this._shafts(f, FL[i + 1], cl); });
+    if (R) this._roof(R, V, { dy: (mid - off.roof) * k, cp, day, cond, foc });
+  }
+
+  /** The roof, its panels and the current that comes down to the battery. */
+  _roof(R, { w, h, T, dp, c, s, sp, cx, cy, ox, oy, k, view, sd, bright, el0, amb, cl }, { dy, cp, day, cond, foc }) {
+    const g = this.g, up = this.ease("upr", foc ? 1 : 0, 600), Y = cy + dy - up * h * 1.6; R.elb.style.display = up > 0.5 || this.heat ? "none" : ""; if (up === 1) return;
+    const P = (x, y, z) => { const X = x - ox, y0 = y - oy; return [cx + (X * c + y0 * s) * k, Y + ((y0 * c - X * s) * sp - z * cp) * k]; }, er = (Math.max(0, el0) * Math.PI) / 180;
+    const power = (q) => this.ease(`pv${R.arrays.indexOf(q)}`, clamp(this._watts(q) / q.peak, 0, 1), 1200);
+    g.setTransform(dp, 0, 0, dp, 0, 0); g.save();
+    const F = this.floors[0], bat = this.plan.levels[0] === F.level && F.items.find((o) => o.type === "battery" && o.shown), q0 = R.arrays[0];
+    const cur = () => {
+      if (!bat || !q0 || this.heat) return;
+      // Straight down from the edge of the roof, above the battery.
+      const a = P(bat.x, bat.y, -R.over * Math.tan(R.tilt) - 190), b = F.P(bat.x, bat.y, 1300), pw = R.arrays.reduce((m, q) => Math.max(m, power(q)), 0);
+      g.save(); g.globalAlpha = 1 - up; drawFlow(g, a, b, pw, T, k); g.restore();
+    };
+    const facing = bat && view[0] * bat.F(0, 1)[0] + view[1] * bat.F(0, 1)[1] - view[0] * bat.x - view[1] * bat.y > 0; if (facing) cur();
+    drawRoof(R, { g, P, view, sp, cp, T, k, amb, bright, night: 1 - day, sun: [-sd[0] * Math.cos(er), -sd[1] * Math.cos(er), Math.sin(er)], snow: /snow/.test(cond || ""), power, busy: () => { this.busy = true; } });
+    g.restore();
+    // Beside the roof when there is room, above it on a phone.
+    const e = [-1, 1].map((m) => P(...R.at(m * (R.L + R.over), (q0?.side || 1) * R.W * 0.6), R.top * 0.4)).sort((a, b) => a[0] - b[0])[0], q = this.small ? P(...R.at(0, 0), R.top) : e;
+    R.elb.style.transform = `translate(${q[0].toFixed(1)}px,${q[1].toFixed(1)}px) translate(${this.small ? "-50%,-125%" : "-108%,-50%"}) scale(${this.small ? 0.85 : 1})`;
   }
 
   /** Dashed lines from a staircase to its hole in the floor above. */
-  _shafts(f, up) {
-    const g = this.g; if (up.up === 1) return;
+  _shafts(f, up, cl) {
+    const g = this.g; if (up.up === 1 || cl > 0.99) return;
     for (const h of up.holes) {
       const o = f.items.find((q) => q.id === h.id); if (!o?.shown) continue;
-      const a = o.foot.map((q) => f.P(q[0], q[1], STAIR_RISE)), b = o.foot.map((q) => up.P(q[0], q[1], 0)); g.save(); g.globalAlpha = (1 - up.up) * clamp((1.5 - this.pitch) * 5, 0, 1);
+      const a = o.foot.map((q) => f.P(q[0], q[1], STAIR_RISE)), b = o.foot.map((q) => up.P(q[0], q[1], 0)); g.save(); g.globalAlpha = (1 - cl) * (1 - up.up) * clamp((1.5 - this.pitch) * 5, 0, 1);
       a.forEach((p, i) => { const j = (i + 1) % 4; g.beginPath(); [p, a[j], b[j], b[i]].forEach((q, n) => (n ? g.lineTo(...q) : g.moveTo(...q))); g.fillStyle = "rgba(255,255,255,.04)"; g.fill(); });
       g.setLineDash([5, 5]); g.lineWidth = 1.5; g.strokeStyle = "rgba(255,255,255,.75)"; g.beginPath(); a.forEach((p, i) => { g.moveTo(...p); g.lineTo(...b[i]); }); g.stroke(); g.restore();
     }
   }
 
-  _floor(f, { w, h, T, dp, foc, c, s, sp, cx, cy, ox, oy, k, view, right, sd, bright, el0, amb }) {
+  _floor(f, { w, h, T, dp, foc, c, s, sp, cx, cy, ox, oy, k, view, right, sd, bright, el0, amb, cl, wallH }) {
     const { g, S, H } = this, { m: M, items, P } = f;
     const floor = () => g.setTransform(dp * k * c, -dp * k * s * sp, dp * k * s, dp * k * c * sp, dp * (cx - (ox * c + oy * s) * k), dp * (cy + f.dy + (ox * s - oy * c) * sp * k));
     const path = (p) => { p.forEach((q, i) => (i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]))); g.closePath(); };
@@ -441,11 +486,11 @@ export class Scene {
 
     if (f.gone) return this._labels(f, foc);
     // Shadow under the building
-    floor(); g.save(); if (f.i) g.globalAlpha = 0.55; if (bright > 0) g.translate(sd[0] * 560, sd[1] * 560); else g.translate(s * 380, c * 380);
+    floor(); g.save(); if (f.i) g.globalAlpha = 0.55 * (1 - cl); if (bright > 0) g.translate(sd[0] * 560, sd[1] * 560); else g.translate(s * 380, c * 380);
     g.beginPath(); M.rooms.forEach((r) => path(this._out(r))); g.fillStyle = `rgba(0,0,0,${0.24 + 0.14 * bright})`; g.fill("nonzero"); g.restore();
 
     // Edge of the slab, when floors are pulled apart
-    if (this.floors.length > 1) {
+    if ((this.floors.length > 1 || this.roof) && !(f.i && cl > 0.5)) {
       g.setTransform(dp, 0, 0, dp, 0, 0);
       for (const r of M.rooms) { const q = this._out(r); q.forEach((a, i) => { const b = q[(i + 1) % q.length], l = dist(a, b) || 1, n = [(b[1] - a[1]) / l, (a[0] - b[0]) / l]; if (n[0] * view[0] + n[1] * view[1] <= 0) return; g.beginPath(); path([P(...a, 0), P(...b, 0), P(...b, -SLAB), P(...a, -SLAB)]); g.fillStyle = g.strokeStyle = rgb([176, 172, 166], amb * (0.9 - 0.25 * Math.abs(n[0] * right[0] + n[1] * right[1]))); g.lineWidth = 0.6; g.fill(); g.stroke(); }); }
       floor();
@@ -516,7 +561,8 @@ export class Scene {
     g.setTransform(dp, 0, 0, dp, 0, 0);
 
     // Upright shapes, far to near
-    const units = f.wallPrims.slice();
+    const rise = this.floors[f.i + 1] ? SLAB * cl : 0, slant = Math.cos((Math.max(0, el0) * Math.PI) / 180), units = f.wallPrims.filter((u) => !u.lintel || wallH > LINTEL + 5);
+    for (const u of units) { if (u.lintel) u.z1 = wallH + rise; else if (u.high) u.z1 = lerp(u.low, u.high, cl) + (u.high === FULL ? rise : 0); }
     for (const o of items) {
       if (!o.shown || !o.def.parts) continue;
       const shake = o.def.shake && o.v1 > 0 && !heat && !this.still ? o.def.shake * (o.ph === "spin" ? 24 : 8) * o.v1 : 0; o.jx = shake * Math.sin(T * 47); o.jy = shake * Math.cos(T * 39);
@@ -524,17 +570,18 @@ export class Scene {
       const list = parts.map((p) => ({ p: p.q.map(T0), top: p.top && p.top.map(T0), z0: p.z0, z1: p.z1, c: p.c, round: p.round }));
       units.push({ p: o.foot, z0, z1, item: o, list });
     }
-    for (const o of M.openings) this._openingUnits(o, units);
+    // From outside at night, windows show which rooms are lit.
+    for (const o of M.openings) { o.night = cl * (1 - clamp((el0 + 6) / 12, 0, 1)); o.warm = o.exterior && o.night && o.inRoom ? lampOn.reduce((a, l) => (l.grp === o.inRoom.grp ? Math.max(a, l.v1) : a), 0) : 0; this._openingUnits(o, units, cl); }
     // The order only depends on the angle, unless something moves.
-    const key = `${this.yaw.toFixed(2)}|${units.length}|${this.moving || items.some((o) => o.live) ? T : ""}`;
+    const key = `${this.yaw.toFixed(2)}|${cl}|${units.length}|${this.moving || items.some((o) => o.live) ? T : ""}`;
     let list = units;
     if (f.order?.key === key) list = f.order.ix.map((i) => units[i]);
     else { units.forEach((u, i) => (u.ix = i)); list = paintOrder(units, view, right); f.order = { key, ix: list.map((u) => u.ix) }; }
     const face = (q, col) => { g.beginPath(); path(q); g.fillStyle = g.strokeStyle = col; g.lineWidth = 0.6; g.fill(); g.stroke(); };
-    const solid = (p, v) => {
+    const solid = (p, v, out = 0) => {
       const top = p.top || p.p, n = p.p.length, b0 = p.p.map((q) => P(q[0], q[1], p.z0)), b1 = top.map((q) => P(q[0], q[1], p.z1)); let A = 0;
       for (let i = 0; i < n; i++) A += p.p[i][0] * p.p[(i + 1) % n][1] - p.p[(i + 1) % n][0] * p.p[i][1];
-      for (let i = 0; i < n; i++) { const a = p.p[i], e = p.p[(i + 1) % n]; let nx = e[1] - a[1], ny = a[0] - e[0]; if (A < 0) { nx = -nx; ny = -ny; } const l = Math.hypot(nx, ny) || 1, d = (nx * view[0] + ny * view[1]) / l; if (d <= 0) continue; const side = Math.abs((nx * right[0] + ny * right[1]) / l); face([b0[i], b0[(i + 1) % n], b1[(i + 1) % n], b1[i]], rgb(p.c, v * (nx * right[0] > 0 ? 0.82 - 0.2 * side : 0.82 - 0.1 * side))); }
+      for (let i = 0; i < n; i++) { if (out && p.join && ((i === 1 && p.join[0]) || (i === 3 && p.join[1]))) continue; const a = p.p[i], e = p.p[(i + 1) % n]; let nx = e[1] - a[1], ny = a[0] - e[0]; if (A < 0) { nx = -nx; ny = -ny; } const l = Math.hypot(nx, ny) || 1, d = (nx * view[0] + ny * view[1]) / l; if (d <= 0) continue; const side = Math.abs((nx * right[0] + ny * right[1]) / l); const sunny = out ? out * bright * slant * 0.34 * Math.max(0, -(nx * sd[0] + ny * sd[1]) / l) : 0; face([b0[i], b0[(i + 1) % n], b1[(i + 1) % n], b1[i]], rgb(p.c, sunny + v * (nx * right[0] > 0 ? 0.82 - 0.2 * side : 0.82 - 0.1 * side))); }
       face(b1, rgb(p.c, v * 1.02));
     };
     for (const u of list) {
@@ -542,7 +589,7 @@ export class Scene {
         const o = u.item, order = paintOrder(u.list, view, right); for (const p of order) solid(p, heat ? amb + 0.12 : o.lm);
         if (o.def.fx && !heat) { g.save(); o.def.fx(g, ctxOf(o)); g.restore(); }
       } else if (u.draw) { g.save(); u.draw(P, lum(u.at[0], u.at[1], u.grp), face); g.restore(); }
-      else { const v = amb + 0.12 + (lum(u.at[0], u.at[1], u.wall ? this._near(u, M) : null) - amb - 0.12) * 0.3; solid(u, v); }
+      else { const v = amb + 0.12 + (lum(u.at[0], u.at[1], u.wall ? this._near(u, M) : null) - amb - 0.12) * 0.3 * (1 - cl); solid(u, v, u.high || u.lintel ? cl : 0); }
     }
     if (!heat) for (const o of items) if (o.shown && !o.def.parts && !o.def.flat && o.def.fx) { g.save(); o.def.fx(g, ctxOf(o)); g.restore(); }
 
@@ -574,8 +621,8 @@ export class Scene {
   _cover(o) { const st = this.S(o.cover); if (!st || st.state === "unavailable") return 1; const p = st.attributes.current_position; return this.ease(`v${o.id}`, p != null ? p / 100 : st.state === "closed" ? 0 : 1, 2500); }
 
   /** Windows and doors: frame, glass, and a leaf that really turns. */
-  _openingUnits(o, units) {
-    if (o.type === "passage") return;
+  _openingUnits(o, units, cl) {
+    if (o.type === "passage") return; const first = units.length;
     const st = o.st || "n", glass = o.type === "window" || o.type === "french", H = this.H, door = o.type === "door";
     const open = this.ease(`o${o.id}`, st === "o" ? 1 : st === "n" && door && o.rest !== false ? 0.92 : 0, 900), tilt = this.ease(`t${o.id}`, st === "t" ? 1 : 0, 900);
     const z0 = o.type === "french" ? 60 : glass ? Math.min(380, H) : 0, z1 = glass ? H + 450 : H + (o.exterior ? 150 : -50), grp = (o.inRoom || o.outRoom)?.grp;
@@ -584,8 +631,11 @@ export class Scene {
     if (o.type === "garage") {
       const lift = o.cover ? this._cover(o) : open;
       units.push({ p: quad(at(20), at(o.l - 20)), z0: 0, z1: H, at: o.mid, grp, draw: (P, v, face) => { const N = 6, z = lift * (H - 90); for (let i = 0; i < N; i++) { const a = z + ((H - z) * i) / N, b = z + ((H - z) * (i + 1)) / N, A = at(20), B = at(o.l - 20); face([P(...A, a), P(...B, a), P(...B, b), P(...A, b)], rgb([188, 194, 202], v * (i % 2 ? 0.92 : 1))); } } });
+      if (cl) { const u = units[first], d = u.draw, Z = (z) => lerp(z, (z / H) * LINTEL, cl); u.z1 = Z(H); u.draw = (P, v, face) => d((x, y, z) => P(x, y, Z(z)), v, face); }
       return;
     }
+    // In a closed house openings take their true height.
+    const grow = (za, zb, ta, tb) => { if (!cl) return; const ex = o.exterior ? -o.sun[0] * 95 * cl : 0, ey = o.exterior ? -o.sun[1] * 95 * cl : 0; const Z = (z) => lerp(z, ta + ((z - za) / (zb - za)) * (tb - ta), cl); for (const u of units.slice(first)) { const d = u.draw; u.z0 = Z(u.z0); u.z1 = Z(u.z1); u.p = u.p.map((q) => [q[0] + ex, q[1] + ey]); u.draw = (P, v, face) => d((x, y, z) => P(x + ex, y + ey, Z(z)), v, face); } };
     const pivot = clamp((o.opens || 1) - 1, 0, n - 1);
     for (let i = 0; i < n; i++) {
       const moves = door || i === pivot, f0 = (o.l * i) / n + 20, f1 = (o.l * (i + 1)) / n - 20;
@@ -600,12 +650,13 @@ export class Scene {
         const warn = tilt > open ? [255, 194, 77] : [255, 95, 58]; g.lineJoin = g.lineCap = "round";
         if (glass && amt > 0.01) { go(fr); g.strokeStyle = li(0.85); g.lineWidth = lw * 0.7; g.stroke(); if (ti > 5) { g.beginPath(); for (const j of [2, 3]) { g.moveTo(...fr[j]); g.lineTo(...q[j]); } g.strokeStyle = `rgb(${warn.join()})`; g.lineWidth = lw * 0.5; g.stroke(); } }
         go(q);
-        if (glass) { g.fillStyle = hot && amt > 0.02 ? `rgba(${warn.join()},${0.2 + 0.22 * amt})` : `rgba(150,212,250,.42)`; g.fill(); g.strokeStyle = st === "u" ? "#8a8f9c" : hot ? `rgb(${warn.map((n2, j) => Math.round(lerp([246, 249, 255][j] * Math.min(1, v), n2, amt))).join()})` : li(1); g.lineWidth = lw * (1 + 0.25 * amt); if (hot) { g.shadowColor = `rgb(${warn.join()})`; g.shadowBlur = 12 * amt; } g.stroke(); g.shadowBlur = 0; }
+        if (glass) { g.fillStyle = hot && amt > 0.02 ? `rgba(${warn.join()},${0.2 + 0.22 * amt})` : `rgba(150,212,250,.42)`; g.fill(); if (o.exterior && o.night) { g.fillStyle = `rgba(16,24,48,${0.62 * o.night * (1 - o.warm)})`; g.fill(); g.fillStyle = `rgba(255,196,104,${0.6 * o.night * o.warm})`; g.shadowColor = "#ffb648"; g.shadowBlur = 26 * o.night * o.warm; g.fill(); g.shadowBlur = 0; } g.strokeStyle = st === "u" ? "#8a8f9c" : hot ? `rgb(${warn.map((n2, j) => Math.round(lerp([246, 249, 255][j] * Math.min(1, v), n2, amt))).join()})` : li(1); g.lineWidth = lw * (1 + 0.25 * amt); if (hot) { g.shadowColor = `rgb(${warn.join()})`; g.shadowBlur = 12 * amt; } g.stroke(); g.shadowBlur = 0; }
         else { const ext = o.exterior, base = ext ? [158, 112, 72] : [206, 170, 126]; g.fillStyle = ext && hot ? `rgb(${base.map((n2, j) => Math.round(lerp(n2 * Math.min(1, v), [201, 85, 47][j], amt))).join()})` : rgb(base, Math.min(1, v)); g.fill(); g.strokeStyle = rgb(base.map((n2) => n2 * 0.72), Math.min(1, v)); g.lineWidth = Math.max(1, lw * 0.7); g.stroke();
           const lk = this.S(o.lock); if (lk) { const p = P(lerp(a[0], e[0], 0.86), lerp(a[1], e[1], 0.86), z1 * 0.5), c = lk.state === "locked" ? "#5fe08a" : lk.state === "unavailable" ? "#8a8f9c" : "#ff5f3a"; g.fillStyle = g.shadowColor = c; g.shadowBlur = 10; g.beginPath(); g.arc(p[0], p[1], Math.max(2.5, lw * 1.1), 0, 6.3); g.fill(); g.shadowBlur = 0; } }
         if (glass && o.cover) { const down = 1 - this._cover(o); if (down > 0.01) { const N = 9, zb = lerp(z1, z0, down), out = [-o.sun[0] * 45, -o.sun[1] * 45], A = [a[0] + out[0], a[1] + out[1]], B = [b[0] + out[0], b[1] + out[1]]; for (let j = 0; j < N; j++) { const h0 = lerp(z1, zb, j / N), h1 = lerp(z1, zb, (j + 0.86) / N); go([P(...A, h0), P(...B, h0), P(...B, h1), P(...A, h1)]); g.fillStyle = rgb([196, 200, 206], Math.min(1, v) * (j % 2 ? 0.95 : 1)); g.globalAlpha = 0.94; g.fill(); } g.globalAlpha = 1; } }
       } });
     }
+    grow(z0, z1, o.type === "french" ? 60 : glass ? 900 : 0, LINTEL);
   }
 
   _robot(o, floor, T) {
