@@ -77,6 +77,7 @@ const OFF = 90;
 export function wallLines(rooms) {
   const lines = [];
   for (const r of rooms) {
+    if (r.outdoor && r.fence === false) continue;
     for (let i = 0; i < r.poly.length; i++) {
       const a = r.poly[i], b = r.poly[(i + 1) % r.poly.length], l = dist(a, b);
       if (l < 20) continue;
@@ -91,7 +92,7 @@ export function wallLines(rooms) {
       if (!line) lines.push((line = { u, o: a, spans: [] }));
       const s = (p) => (p[0] - line.o[0]) * line.u[0] + (p[1] - line.o[1]) * line.u[1];
       const t0 = s(a), t1 = s(b);
-      line.spans.push({ t0: Math.min(t0, t1), t1: Math.max(t0, t1), rail: !!r.outdoor });
+      line.spans.push({ t0: Math.min(t0, t1), t1: Math.max(t0, t1), rail: !!r.outdoor, open: !!r.void });
     }
   }
   const out = [];
@@ -103,12 +104,12 @@ export function wallLines(rooms) {
       const t0 = cuts[i], t1 = cuts[i + 1], m = (t0 + t1) / 2;
       const cover = L.spans.filter((s) => s.t0 <= m && s.t1 >= m);
       if (!cover.length) { cur = null; continue; }
-      const rail = cover.every((s) => s.rail);
-      if (cur && cur.rail === rail && Math.abs(cur.t1 - t0) < 1) cur.t1 = t1;
-      else out.push((cur = { u: L.u, at, t0, t1, rail }));
+      const rail = cover.every((s) => s.rail), open = cover.every((s) => s.open || s.rail) && !rail;
+      if (cur && cur.rail === rail && cur.open === open && Math.abs(cur.t1 - t0) < 1) cur.t1 = t1;
+      else out.push((cur = { u: L.u, at, t0, t1, rail, open }));
     }
   }
-  return out.filter((w) => w.t1 - w.t0 > 20).map((w) => ({ a: w.at(w.t0), b: w.at(w.t1), u: w.u, rail: w.rail }));
+  return out.filter((w) => w.t1 - w.t0 > 20).map((w) => ({ a: w.at(w.t0), b: w.at(w.t1), u: w.u, rail: w.rail, open: w.open }));
 }
 
 /** Nearest wall to a point: { wall, p, d }. */
@@ -155,7 +156,7 @@ export function compile(level) {
       walls.push({
         a: [w.a[0] + w.u[0] * a, w.a[1] + w.u[1] * a],
         b: [w.a[0] + w.u[0] * b, w.a[1] + w.u[1] * b],
-        u: w.u, rail: w.rail,
+        u: w.u, rail: w.rail, open: w.open,
       });
     }
   }

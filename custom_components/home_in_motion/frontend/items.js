@@ -11,7 +11,7 @@ const C = (u, v, r, z0, z1, c, o = {}) => {
 };
 const legs = (w, d, z, c, t = 45) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => B(a * (w / 2 - t) - (a > 0 ? 0 : t), b * (d / 2 - t) - (b > 0 ? 0 : t), a * (w / 2 - t) + (a > 0 ? t : 0), b * (d / 2 - t) + (b > 0 ? t : 0), 0, z, c));
 
-const TAU = Math.PI * 2, lerp = (a, b, t) => a + (b - a) * t;
+const clampU = (v) => Math.max(0, Math.min(1, v)), TAU = Math.PI * 2, lerp = (a, b, t) => a + (b - a) * t;
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
 // ---------------------------------------------------------------- effects
@@ -236,6 +236,14 @@ export const CATALOG = {
   // Machines
   vacuum: { g: "machine", i: "mdi:robot-vacuum", s: [350, 350], n: N("Robot aspirateur", "Robot vacuum"), dom: ["vacuum"], x: [E("map", ["camera", "image"])], hud: 1, moves: 1, parts: (o) => [C(0, 0, o.w / 2, 15, 100, DARK), C(0, 0, 50, 100, 125, GREY)], fx: (x, c) => { if (c.on > 0.02) { waves(x, c, 20, [110, 170, 255], 420, 2, 0.8); const p = c.pt(0, 0, 125); x.fillStyle = `rgba(110,190,255,${c.on})`; x.shadowColor = "#6ebeff"; x.shadowBlur = 12; x.beginPath(); x.arc(p[0], p[1], Math.max(2, 34 * c.k), 0, TAU); x.fill(); x.shadowBlur = 0; } } },
   mower: { g: "machine", i: "mdi:robot-mower", s: [600, 450], n: N("Robot tondeuse", "Robot mower"), dom: ["lawn_mower", "vacuum"], hud: 1, parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 40, 260, DARK)], fx: (x, c) => { if (c.on > 0.02) for (let i = 0; i < 8; i++) { const f = (c.t * 1.2 + i / 8) % 1, a = i * 2.4; blob(x, c, Math.cos(a) * (250 + f * 300), Math.sin(a) * (200 + f * 260), 60 + Math.sin(f * Math.PI) * 260, 45, [110, 200, 90], c.on * (1 - f)); } } },
+  battery: { g: "machine", i: "mdi:home-battery", s: [800, 260], n: N("Batterie de maison", "Home battery"), dom: ["sensor", "binary_sensor"], x: [E("power", ["sensor"], "power"), E("progress", ["sensor"], "battery")], hud: 1, parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 120, 1250, WHITE)], fx: (x, c) => {
+    if (!c.faces([0, 1])) return;
+    const o = c.item, p = c.progress ?? 0.5, v = o.d / 2 + 2, q = (z0, z1, w) => [c.pt(-w, v, z0), c.pt(w, v, z0), c.pt(w, v, z1), c.pt(-w, v, z1)], g = `rgb(${p < 0.2 ? "255,140,70" : "88,214,130"})`;
+    shape(x, q(260, 1110, 130)); x.fillStyle = "rgb(38,46,58)"; x.fill();
+    const N5 = 6; x.fillStyle = x.shadowColor = g;
+    for (let i = 0; i < N5; i++) { const lit = clampU(p * N5 - i), z = 290 + i * 134; if (lit <= 0) continue; x.globalAlpha = lit * (c.on > 0.02 ? 0.6 + 0.4 * Math.sin(c.t * 4 - i * 0.9) : 0.8); x.shadowBlur = 8 * c.on; shape(x, q(z, z + 105, 95)); x.fill(); }
+    x.globalAlpha = 1; x.shadowBlur = 0;
+  } },
   printer3d: { g: "machine", i: "mdi:printer-3d", s: [480, 480], n: N("Imprimante 3D", "3D printer"), dom: ["sensor", "binary_sensor", "switch"], x: [E("progress", ["sensor"]), E("remaining", ["sensor"]), E("power", ["sensor"], "power")], hud: 1, parts: (o) => { const z = o.h ?? 590; return [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, z, z + 60, DARK), ...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => B(a * (o.w / 2 - 15) - 15, b * (o.d / 2 - 15) - 15, a * (o.w / 2 - 15) + 15, b * (o.d / 2 - 15) + 15, z + 60, z + 480, DARK))]; }, fx: (x, c) => {
     const o = c.item, z = (o.h ?? 590) + 62, w = o.w / 2 - 40, d = o.d / 2 - 40, pr = c.progress == null ? 0.5 : c.progress, top = z + 20 + pr * 260, col = [255, 140, 60];
     shape(x, [c.pt(-w, -d, z + 6), c.pt(w, -d, z + 6), c.pt(w, d, z + 6), c.pt(-w, d, z + 6)]); x.fillStyle = "rgba(90,98,112,.95)"; x.fill();
