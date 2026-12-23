@@ -1,15 +1,20 @@
 name: Release
 
-# git tag v0.2.0 && git push origin v0.2.0  ->  a GitHub release with home_in_motion.zip, which HACS installs.
+# "Run workflow" button on the Actions page: releases the version written in manifest.json, and creates its tag.
+# Pushing a tag (git push origin v0.2.0) or publishing a release by hand with a new tag works too.
 on:
+  workflow_dispatch:
   push:
     tags: ['v*']
 
 permissions:
   contents: read
 
+concurrency: release
+
 jobs:
   release:
+    if: github.ref_type == 'tag' || github.ref_name == github.event.repository.default_branch
     runs-on: ${{ vars.RUNNER_CI == 'local' && fromJSON('["self-hosted","home-in-motion"]') || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
@@ -19,10 +24,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: The tag matches manifest.json
+      - name: Files, translations, version
         env:
-          TAG: ${{ github.ref_name }}
-        run: python3 scripts/check.py "$TAG"
+          TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+        run: python3 scripts/check.py ${TAG:+"$TAG"}
 
       - name: Package
         run: ./scripts/package.sh
@@ -31,16 +36,4 @@ jobs:
         uses: actions/github-script@v9
         with:
           script: |
-            const fs = require('fs');
-            const tag = context.ref.replace('refs/tags/', '');
-            const repo = context.repo;
-            // Draft first: the release only becomes visible once the zip is attached.
-            const { data: release } = await github.rest.repos.createRelease({
-              ...repo, tag_name: tag, name: tag, draft: true, generate_release_notes: true,
-            });
-            const data = fs.readFileSync('dist/home_in_motion.zip');
-            await github.rest.repos.uploadReleaseAsset({
-              ...repo, release_id: release.id, name: 'home_in_motion.zip', data,
-              headers: { 'content-type': 'application/zip', 'content-length': data.length },
-            });
-            await github.rest.repos.updateRelease({ ...repo, release_id: release.id, draft: false });
+            await require('./scripts/release.js')({ github, context, core });

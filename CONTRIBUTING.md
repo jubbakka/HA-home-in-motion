@@ -5,13 +5,9 @@ No build step: edit the files in `custom_components/home_in_motion`, then run `p
 ## Releasing
 
 1. Raise `version` in `custom_components/home_in_motion/manifest.json` (browsers cache the frontend per version) and push to `main`.
-2. Tag it with the same number:
+2. On GitHub: **Actions → Release → Run workflow**. Pushing the tag yourself (`git tag v0.2.0 && git push origin v0.2.0`) does the same.
 
-   ```sh
-   git tag v0.2.0 && git push origin v0.2.0
-   ```
-
-The `Release` workflow checks that the tag matches the manifest, builds `home_in_motion.zip` and publishes the GitHub release that HACS installs. `./scripts/package.sh` builds the same zip locally.
+The workflow builds `home_in_motion.zip`, tags the commit and publishes the GitHub release that HACS installs. It refuses a version that is already released, or a tag that differs from the manifest. `./scripts/package.sh` builds the same zip locally.
 
 ## CI machine
 
