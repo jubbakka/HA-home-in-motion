@@ -1,5 +1,5 @@
 // The living model: draws a compiled plan on a canvas and keeps it moving.
-import { compile, frame, paintOrder, labelPoint, project, clamp, lerp, dist, bounds, inside } from "./geometry.js";
+import { compile, frame, pictureOf, paintOrder, labelPoint, project, clamp, lerp, dist, bounds, inside } from "./geometry.js";
 import { CATALOG, STAIR_RISE, stairSteps, isActive, phaseOf, minutesOf } from "./items.js";
 import { tr, nm, isFr } from "./i18n.js";
 import { roofOf, drawRoof, drawFlow } from "./roof.js";
@@ -173,6 +173,9 @@ export class Scene {
       o.fl = f; o.def = def; o.F = F; o.grp = M.groupOf(o.room); o.foot = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => F((a * o.w) / 2, (b * o.d) / 2));
       if (it.entity || it.asleep || it.power) { o.eic = el("o ic", this.lay, "button"); const ic = el("", o.eic, "ha-icon"); ic.setAttribute("icon", it.icon || def.i); o.eic.onclick = (e) => (this.edit ? e.detail || this.edit.tap(null, o.id) : this._tap(o)); }
       if (def.lamp) f.lamps.push(o);
+      if (def.picture) o.shot = pictureOf(o, M);
+      // Light comes from the object, or from the picture it throws.
+      if (def.glow) o.src = o.shot ? F(0, o.shot.d) : [o.x, o.y];
       return o;
     });
     return f;
@@ -546,7 +549,7 @@ export class Scene {
       if (o.shown && o.def.fx && !heat && (o.def.always || ((o.v1 > 0 || o.occ > 0) && (!o.def.lamp || o.effect || o.type === "tree" || o.type === "candle")))) this.busy = true;
     }
     const lampOn = f.lamps.filter((o) => o.shown && o.v1 > 0.005 && !heat);
-    const lum = (x, y, grp) => { let v = amb; for (const l of lampOn) { if (l.grp !== grp) continue; const d = Math.hypot(x - l.x, y - l.y) / l.def.lamp; if (d < 1) v += 0.5 * (1 - d) * l.v1 * l.bri; } for (const o of glows) if (o.grp === grp) { const d = Math.hypot(x - o.x, y - o.y) / 3600; if (d < 1) v += 0.28 * (1 - d) * o.v1; } return Math.min(1.08, v + 0.12); };
+    const lum = (x, y, grp) => { let v = amb; for (const l of lampOn) { if (l.grp !== grp) continue; const d = Math.hypot(x - l.x, y - l.y) / l.def.lamp; if (d < 1) v += 0.5 * (1 - d) * l.v1 * l.bri; } for (const o of glows) if (o.grp === grp) { const d = Math.hypot(x - o.src[0], y - o.src[1]) / 3600; if (d < 1) v += 0.28 * (1 - d) * o.v1; } return Math.min(1.08, v + 0.12); };
     const glows = items.filter((o) => o.def.glow && o.shown && o.v1 > 0.005 && !heat);
 
     if (f.gone) return this._labels(f, foc);
@@ -603,9 +606,9 @@ export class Scene {
       q.addColorStop(0, `rgba(${col.join()},${0.46 * a})`); q.addColorStop(0.45, `rgba(${col.join()},${0.19 * a})`); q.addColorStop(1, `rgba(${col.join()},0)`); g.fillStyle = q; g.fillRect(l.x - R, l.y - R, R * 2, R * 2); g.restore();
     }
     for (const o of glows) {
-      const f = 0.86 + 0.14 * Math.sin(T * 2.6) * Math.sin(T * 1.3), col = o.type === "tv" ? [120 + 30 * Math.sin(T * 0.6), 140 + 20 * Math.sin(T * 0.9), 255].map(Math.round) : o.def.glow;
-      g.save(); clipTo((r) => (o.room ? r.grp === o.grp : true)); g.globalCompositeOperation = "lighter"; const q = g.createRadialGradient(o.x, o.y, 100, o.x, o.y, 3700);
-      q.addColorStop(0, `rgba(${col.join()},${0.42 * o.v1 * f})`); q.addColorStop(0.5, `rgba(${col.join()},${0.18 * o.v1 * f})`); q.addColorStop(1, `rgba(${col.join()},0)`); g.fillStyle = q; g.beginPath(); path([o.F(-o.w / 2, 0), o.F(o.w / 2, 0), o.F(o.w / 2 + 2200, 3700), o.F(-o.w / 2 - 2200, 3700)]); g.fill(); g.restore();
+      const f = 0.86 + 0.14 * Math.sin(T * 2.6) * Math.sin(T * 1.3), p = o.shot, hw = (p ? p.w : o.w) / 2, v0 = p ? p.d : 0, v1 = p ? v0 - 3700 : 3700, col = o.type === "tv" || p ? [120 + 30 * Math.sin(T * 0.6), 140 + 20 * Math.sin(T * 0.9), 255].map(Math.round) : o.def.glow;
+      g.save(); clipTo((r) => (o.room ? r.grp === o.grp : true)); g.globalCompositeOperation = "lighter"; const q = g.createRadialGradient(...o.src, 100, ...o.src, 3700);
+      q.addColorStop(0, `rgba(${col.join()},${0.42 * o.v1 * f})`); q.addColorStop(0.5, `rgba(${col.join()},${0.18 * o.v1 * f})`); q.addColorStop(1, `rgba(${col.join()},0)`); g.fillStyle = q; g.beginPath(); path([o.F(-hw, v0), o.F(hw, v0), o.F(hw + 2200, v1), o.F(-hw - 2200, v1)]); g.fill(); g.restore();
     }
 
     // Stairs coming up from the floor below, darker as they go down
@@ -634,6 +637,7 @@ export class Scene {
       const parts = o.def.parts({ ...o, on: o.v1, level: o.lvl }), z1 = parts.reduce((a, p) => Math.max(a, p.z1), 0), z0 = parts.reduce((a, p) => Math.min(a, p.z0), 9999), T0 = (q) => o.F(q[0] + o.jx, q[1] + o.jy);
       const list = parts.map((p) => ({ p: p.q.map(T0), top: p.top && p.top.map(T0), z0: p.z0, z1: p.z1, c: p.c, round: p.round }));
       units.push({ p: o.foot, z0, z1, item: o, list });
+      if (o.shot && !heat) { const { d, w, z } = o.shot; units.push({ p: [[-w / 2, d - 10], [w / 2, d - 10], [w / 2, d + 10], [-w / 2, d + 10]].map((q) => o.F(...q)), z0: z, z1: z + w * 0.5625, at: o.src, grp: o.grp, draw: () => o.def.picture(g, ctxOf(o)) }); }
     }
     // From outside at night, windows show which rooms are lit.
     for (const o of M.openings) { o.night = cl * (1 - clamp((el0 + 6) / 12, 0, 1)); o.warm = o.exterior && o.night && o.inRoom ? lampOn.reduce((a, l) => (l.grp === o.inRoom.grp ? Math.max(a, l.v1) : a), 0) : 0; if (o.inRoom?.void) { if (cl < 0.25) continue; if (o.night) o.warm = (this.floors[f.i - 1]?.lamps || []).reduce((a, l) => (M.roomAt([l.x, l.y])?.void ? Math.max(a, l.v1 || 0) : a), 0); } this._openingUnits(o, units, cl); }
@@ -666,6 +670,8 @@ export class Scene {
 
     const pick = this.edit && this.sel && items.find((o) => o.id === this.sel);
     if (pick) { g.save(); g.beginPath(); path(this._hull(pick)); g.fillStyle = "rgba(91,140,255,.22)"; g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 4.5; g.lineJoin = "round"; g.stroke(); g.strokeStyle = "#5b8cff"; g.lineWidth = 2.5; g.stroke(); g.restore(); }
+    // The picture of the selected projector stays outlined, even when it is off.
+    if (pick?.shot) { const { d, w, z } = pick.shot; g.save(); g.beginPath(); path([[-w / 2, z], [w / 2, z], [w / 2, z + w * 0.5625], [-w / 2, z + w * 0.5625]].map(([u, h]) => P(...pick.F(u, d), h))); g.setLineDash([7, 5]); g.strokeStyle = "#5b8cff"; g.lineWidth = 2.5; g.stroke(); g.restore(); }
 
     this._labels(f, foc);
   }

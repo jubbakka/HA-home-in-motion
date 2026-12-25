@@ -178,6 +178,23 @@ export function frame(item) {
   return (u, v) => [item.x + u * c - v * s, item.y + u * s + v * c];
 }
 
+/** Where a projector throws its picture: `d` from the projector, on the first wall ahead unless `far` is set; `w` wide. */
+export function pictureOf(item, m) {
+  const at = frame(item), o = [item.x, item.y], e = at(0, 1), u = [e[0] - o[0], e[1] - o[1]];
+  let d = item.far;
+  if (!d) {
+    d = Infinity;
+    for (const s of [...m.walls.filter((q) => !q.rail), ...m.openings.filter((q) => q.type !== "passage")]) {
+      const v = [s.b[0] - s.a[0], s.b[1] - s.a[1]], q = [s.a[0] - o[0], s.a[1] - o[1]], den = u[0] * v[1] - u[1] * v[0];
+      if (Math.abs(den) < 1e-6) continue;
+      const t = (q[0] * v[1] - q[1] * v[0]) / den, k = (q[0] * u[1] - q[1] * u[0]) / den;
+      if (t > 100 && k >= 0 && k <= 1) d = Math.min(d, t - 85);
+    }
+    if (d === Infinity) d = 3000;
+  }
+  return { d, w: item.img || clamp(Math.round(d * 0.75), 1200, 2600), z: 400 };
+}
+
 /** Draw order of upright shapes: true when A must be painted before B. */
 export function behind(A, B, view) {
   let best = 0;

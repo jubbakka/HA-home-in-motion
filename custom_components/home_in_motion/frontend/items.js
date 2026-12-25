@@ -207,6 +207,17 @@ export const CATALOG = {
 
   // Screens and sound
   tv: { g: "media", i: "mdi:television", s: [1400, 60], n: N("Télévision", "TV"), dom: ["media_player", "switch", "binary_sensor", "remote"], x: [E("power", ["sensor"], "power")], hud: 0, glow: [120, 150, 255], parts: (o) => { const z = o.h ?? 480; return [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, z, z + o.w * 0.52, DARK)]; }, fx: (x, c) => { const z = c.item.h ?? 480, h = c.item.w * 0.52; if (c.on > 0.02) { screen(x, c, -c.item.w / 2 + 25, c.item.w / 2 - 25, c.item.d / 2 + 3, z + 25, z + h - 25); const a = c.pt(-c.item.w / 2, 0, z + h), b = c.pt(c.item.w / 2, 0, z + h); x.strokeStyle = x.shadowColor = `rgba(130,160,255,${c.on})`; x.shadowBlur = 20; x.lineWidth = Math.max(2, 40 * c.k); x.beginPath(); x.moveTo(...a); x.lineTo(...b); x.stroke(); x.shadowBlur = 0; } } },
+  // `shot` is the picture on the wall: { d, w, z }, see pictureOf(). The engine draws `picture` at its own depth.
+  projector: { g: "media", i: "mdi:projector", s: [340, 280], n: N("Vidéoprojecteur", "Projector"), dom: ["media_player", "switch", "binary_sensor", "remote"], x: [E("power", ["sensor"], "power")], hud: 0, glow: [120, 150, 255],
+    parts: (o) => { const z = o.h ?? 1250, a = o.w / 2, b = o.d / 2; return [B(-a, -b, a, b, z, z + 120, WHITE), C(a * 0.45, b, 42, z + 25, z + 95, DARK), ...(z >= 1000 ? [C(0, 0, 22, z + 120, 1640, DARK, { n: 6 })] : [])]; },
+    fx: (x, c) => {
+      const { shot: s, w, d, h = 1250 } = c.item; if (!s || c.on < 0.02) return;
+      const lens = [w * 0.225, d / 2 + 45, h + 60], a = s.w / 2, top = s.z + s.w * 0.5625, p = c.pt(...lens), q = [[-a, s.z], [a, s.z], [a, top], [-a, top]].map(([u, z]) => c.pt(u, s.d, z)), m = c.pt(0, s.d, (s.z + top) / 2);
+      const hue = 222 + 20 * Math.sin(c.t * 0.43), g = x.createLinearGradient(...p, ...m); g.addColorStop(0, `hsla(${hue},90%,88%,${0.34 * c.on})`); g.addColorStop(1, `hsla(${hue},90%,75%,${0.05 * c.on})`);
+      x.save(); x.globalCompositeOperation = "lighter"; x.fillStyle = g; q.forEach((e, i) => { shape(x, [p, e, q[(i + 1) % 4]]); x.fill(); }); x.restore();
+      blob(x, c, ...lens, 130, [215, 230, 255], 0.95 * c.on);
+    },
+    picture: (x, c) => { const s = c.item.shot; if (c.on > 0.02) screen(x, { ...c, faces: () => true, on: c.on * (c.faces([0, -1]) ? 0.94 : 0.3) }, -s.w / 2, s.w / 2, s.d, s.z, s.z + s.w * 0.5625); } },
   monitor: { g: "media", i: "mdi:monitor", s: [620, 180], n: N("Écran d'ordinateur", "Monitor"), dom: ["switch", "binary_sensor", "media_player", "device_tracker"], x: [E("power", ["sensor"], "power")], parts: (o) => [B(-90, -60, 90, 60, 730, 760, DARK), B(-o.w / 2, -20, o.w / 2, 20, 800, 800 + o.w * 0.6, DARK)], fx: (x, c) => { if (c.on > 0.02) screen(x, c, -c.item.w / 2 + 15, c.item.w / 2 - 15, 23, 820, 780 + c.item.w * 0.6, 200); } },
   speaker: { g: "media", i: "mdi:speaker", s: [200, 200], n: N("Enceinte", "Speaker"), dom: ["media_player"], parts: (o) => [C(0, 0, o.w / 2, 0, o.h || 420, DARK)], fx: (x, c) => { if (c.on > 0.02) { waves(x, c, (c.item.h || 420) + 60, [140, 180, 255], 520, 3, 0.7); for (let i = 0; i < 3; i++) { const f = (c.t * 0.35 + i / 3) % 1, p = c.pt(Math.sin(f * 6 + i * 2) * 160, 0, (c.item.h || 420) + 120 + f * 700); x.globalAlpha = c.on * Math.sin(f * Math.PI); x.fillStyle = "#dfe8ff"; x.font = `${Math.max(9, 190 * c.k)}px sans-serif`; x.fillText(i % 2 ? "♪" : "♫", p[0], p[1]); } x.globalAlpha = 1; } } },
   console: { g: "media", i: "mdi:gamepad-variant", s: [380, 260], n: N("Console de jeu", "Game console"), dom: ["media_player", "switch", "binary_sensor"], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 420, 490, DARK)], fx: (x, c) => blob(x, c, 0, c.item.d / 2, 455, 180, [90, 140, 255], 0.9 * c.on * (0.8 + 0.2 * Math.sin(c.t * 2))) },
@@ -376,6 +387,7 @@ export function guessType(id, st) {
   const d = id.split(".")[0], dc = st?.attributes?.device_class, s = `${id} ${st?.attributes?.friendly_name || ""}`.toLowerCase();
   const has = (r) => r.test(s);
   if (d === "light") return has(/aquarium|fish/) ? "aquarium" : has(/led|strip|ruban|bandeau/) ? "led_strip" : has(/sapin|christmas|noel|noël/) ? "tree" : has(/spot/) ? "spots" : has(/suspension|pendant|[iî]lot|island/) ? "pendant" : has(/lampadaire|floor lamp|floor_lamp/) ? "floor_lamp" : has(/chevet|table|bedside|bureau_lampe/) ? "table_lamp" : has(/applique|wall/) ? "wall_light" : "ceiling";
+  if (d === "media_player" && (dc === "projector" || has(/projecteur|projector|beamer/))) return "projector";
   if (d === "media_player") return dc === "tv" || has(/\btv\b|télé|tele|oled|qled|bravia|shield|chromecast/) ? "tv" : "speaker";
   if (d === "vacuum") return "vacuum";
   if (d === "lawn_mower") return "mower";

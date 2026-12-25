@@ -1,5 +1,15 @@
 # Notes de version / Release notes
 
+## 0.7.1
+
+- Nouvel objet : le vidéoprojecteur, dans « Écrans et son ». Quand il est allumé, son faisceau traverse la pièce, l'image apparaît sur le mur d'en face et l'éclaire.
+- Tu peux le poser sur un meuble ou l'accrocher au plafond, et régler la largeur et la distance de l'image.
+
+**English**
+
+- New object: the projector, under "Screens and sound". When it is on, its beam crosses the room and the picture shows on the wall ahead, lighting it up.
+- Put it on a piece of furniture or hang it from the ceiling, and set the width and distance of the picture.
+
 ## 0.7.0
 
 - La météo annonce « couvert » alors qu'il fait soleil ? Coche « Corriger les nuages par satellite » dans Réglages : la vue suit alors la lumière mesurée au-dessus de chez toi, avec 20 à 30 minutes de retard.
