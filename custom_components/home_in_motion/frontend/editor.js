@@ -277,12 +277,12 @@ export class Editor {
 
   _dragTo(D, p) {
     const s = this.get(this.sel), B = D.base, dx = p[0] - this.down[0], dy = p[1] - this.down[1], kind = this.sel.kind; if (!s) return;
-    const near = (a, b) => dist(a, b) < 6;
+    const near = (a, b) => dist(a, b) < 6, linked = (q) => q.id === s.id || (!s.free && !q.free); // A detached room moves its corners alone.
     if (D.t === "vertex" || D.t === "edge") {
       const r = B.rooms.find((q) => q.id === s.id), n = r.poly.length, a = r.poly[D.i], b = r.poly[(D.i + 1) % n]; let to, onIt;
       if (D.t === "vertex") { const skip = B.rooms.flatMap((q) => q.poly.map((v, i) => (near(v, a) ? `${q.id}:${i}` : null))).filter(Boolean); const v = this.snap(p, skip); to = [v[0] - a[0], v[1] - a[1]]; onIt = (q) => near(q, a); }
       else { const l = dist(a, b), nn = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l], skip = B.rooms.flatMap((q) => q.poly.map((v, i) => (project(v, a, b).d < 6 ? `${q.id}:${i}` : null))).filter(Boolean), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], k0 = dx * nn[0] + dy * nn[1], v = this.snap([m[0] + nn[0] * k0, m[1] + nn[1] * k0], skip), k = (v[0] - m[0]) * nn[0] + (v[1] - m[1]) * nn[1]; to = [nn[0] * k, nn[1] * k]; onIt = (q) => project(q, a, b).d < 6; }
-      this.level.rooms.forEach((q) => { const o = B.rooms.find((z) => z.id === q.id); if (o) q.poly = o.poly.map((v) => (onIt(v) ? [Math.round(v[0] + to[0]), Math.round(v[1] + to[1])] : v)); });
+      this.level.rooms.forEach((q) => { const o = B.rooms.find((z) => z.id === q.id); if (o && linked(o)) q.poly = o.poly.map((v) => (onIt(v) ? [Math.round(v[0] + to[0]), Math.round(v[1] + to[1])] : v)); });
       const e0 = D.t === "edge" ? [[a, b]] : [[a, r.poly[(D.i + n - 1) % n]], [a, b]];
       this.level.openings.forEach((o) => { const q = B.openings.find((z) => z.id === o.id); if (!q) return; const m = [(q.a[0] + q.b[0]) / 2, (q.a[1] + q.b[1]) / 2], on = e0.find(([c, d]) => project(m, c, d).d < 60); if (!on) return; if (D.t === "edge") { o.a = [q.a[0] + to[0], q.a[1] + to[1]]; o.b = [q.b[0] + to[0], q.b[1] + to[1]]; } else { const c = [on[0][0] + to[0], on[0][1] + to[1]], d = on[1], l0 = dist(on[0], d) || 1, l1 = dist(c, d) || 1, u = [(c[0] - d[0]) / l1, (c[1] - d[1]) / l1], t = (z) => clamp(dist(z, d), 0, l1); const A = t(q.a), Z = t(q.b); o.a = [d[0] + u[0] * A, d[1] + u[1] * A]; o.b = [d[0] + u[0] * Z, d[1] + u[1] * Z]; void l0; } });
       return;
@@ -358,6 +358,7 @@ export class Editor {
     this.choice(tr("floor"), r.floor || "wood", ["wood", "tiles", "carpet", "concrete", "deck", "grass"].map((k) => [k, tr(k)]), (v) => (r.floor = v));
     this.check(tr("outdoor"), r.outdoor, (v) => (r.outdoor = v)); if (r.outdoor) this.check(tr("covered"), r.covered, (v) => (r.covered = v));
     if (!r.outdoor && !r.void) this.check(tr("tall"), r.tall, (v) => (r.tall = v || undefined)); if (!r.outdoor && !r.tall && this.levelIx) this.check(tr("voidRoom"), r.void, (v) => (r.void = v || undefined)); if (r.void) mk("p", "mu", this.in, tr("voidHelp"));
+    if (this.level.rooms.length > 1) { this.check(tr("freeRoom"), r.free, (v) => (r.free = v || undefined)); if (r.free) mk("p", "mu", this.in, tr("freeHelp")); }
     const A = Object.values(this.hass.areas || {}).sort((a, b) => a.name.localeCompare(b.name));
     if (A.length) { this.choice(tr("area"), r.area || "", [["", tr("none")], ...A.map((a) => [a.area_id, a.name])], (v) => { r.area = v || undefined; if (v) this._linkArea(r, A.find((a) => a.area_id === v)); }); if (r.area) this.button(tr("addArea"), () => this._fillArea(r), "p", "mdi:auto-fix"); }
     this.pick(tr("tempEntity"), r.temp, ["sensor"], "temperature", (v) => (r.temp = v)); this.pick(tr("humEntity"), r.hum, ["sensor"], "humidity", (v) => (r.hum = v)); this.pick(tr("motionEntity"), r.motion, ["binary_sensor"], "motion", (v) => (r.motion = v));

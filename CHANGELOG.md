@@ -1,5 +1,13 @@
 # Notes de version / Release notes
 
+## 0.7.2
+
+- Deux pièces collées peuvent se détacher : touche une pièce sur le plan et coche « Détachée des pièces voisines ». Ses coins et ses murs bougent alors sans entraîner les pièces d'à côté.
+
+**English**
+
+- Two rooms stuck together can be detached: tap a room on the plan and tick "Detached from its neighbours". Its corners and walls then move without pulling the rooms next to it.
+
 ## 0.7.1
 
 - Nouvel objet : le vidéoprojecteur, dans « Écrans et son ». Quand il est allumé, son faisceau traverse la pièce, l'image apparaît sur le mur d'en face et l'éclaire.
