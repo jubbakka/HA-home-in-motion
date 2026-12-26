@@ -172,6 +172,93 @@ export function compile(level) {
   return { rooms, lines, walls, openings, items, roomAt, groupOf, box: bounds(pts) };
 }
 
+/**
+ * What stops light: walls and closed openings, not railings nor passages.
+ * Each end goes as far as the drawn wall does, so that corners leave no gap.
+ */
+export function lightWalls(m, thick) {
+  const segs = [...m.walls.filter((w) => !w.rail && !w.open), ...m.openings.filter((o) => o.type !== "passage")].map(({ a, b, u }) => {
+    const e = thick / 2;
+    return { a: [a[0] - u[0] * e, a[1] - u[1] * e], b: [b[0] + u[0] * e, b[1] + u[1] * e], u };
+  });
+  // Where the nearest wall can change: ends and crossings.
+  const pts = segs.flatMap((s) => [s.a, s.b]);
+  segs.forEach((s, i) => segs.slice(i + 1).forEach((q) => {
+    const l = dist(s.a, s.b), v = [s.u[0] * l, s.u[1] * l], t = rayHit(s.a, v, q);
+    if (t !== null && t >= 0 && t <= 1) pts.push([s.a[0] + v[0] * t, s.a[1] + v[1] * t]);
+  }));
+  return { segs, pts };
+}
+
+/** How many times `v` from `p` to the segment (or to its whole line), null when it misses. */
+function rayHit(p, v, s, line) {
+  const w = [s.b[0] - s.a[0], s.b[1] - s.a[1]], q = [s.a[0] - p[0], s.a[1] - p[1]], den = v[0] * w[1] - v[1] * w[0];
+  if (Math.abs(den) < 1e-9 * Math.hypot(...v) * Math.hypot(...w)) return null;
+  const k = (q[0] * v[1] - q[1] * v[0]) / den;
+  return line || (k >= 0 && k <= 1) ? (q[0] * w[1] - q[1] * w[0]) / den : null;
+}
+
+/** Nearest wall met from `p` along the unit vector `v`. */
+function firstWall(p, v, segs) {
+  let best = null, d = Infinity;
+  for (const s of segs) { const t = rayHit(p, v, s); if (t !== null && t > 1 && t < d) { d = t; best = s; } }
+  return best;
+}
+
+/**
+ * Parallel light through the opening pq along the unit vector `v`, cut in strips:
+ * { a, b } on the opening, and the distances to the wall that stops each side, up to `far`.
+ */
+export function strips(p, q, v, { segs, pts }, far) {
+  const L = dist(p, q) || 1, u = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], den = u[0] * v[1] - u[1] * v[0];
+  if (Math.abs(den) < 1e-6) return [];
+  // The wall that holds the opening does not stop its light.
+  const walls = segs.filter((s) => Math.abs(s.u[0] * u[1] - s.u[1] * u[0]) > 0.17 || Math.abs((p[0] - s.a[0]) * -s.u[1] + (p[1] - s.a[1]) * s.u[0]) > 220);
+  const cuts = [0, L, ...pts.map((o) => ((o[0] - p[0]) * v[1] - (o[1] - p[1]) * v[0]) / den).filter((s) => s > 0 && s < L)].sort((a, b) => a - b), out = [];
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    if (cuts[i + 1] - cuts[i] < 0.01) continue;
+    const at = (s) => [p[0] + u[0] * s, p[1] + u[1] * s], a = at(cuts[i]), b = at(cuts[i + 1]), w = firstWall(at((cuts[i] + cuts[i + 1]) / 2), v, walls);
+    const d = (o) => (w ? rayHit(o, v, w, true) ?? far : far), cap = (n) => clamp(n, 0, far), da = d(a), db = d(b);
+    // A slanted wall can come into range partway along the strip.
+    if ((da - far) * (db - far) < 0) { const m = at(lerp(cuts[i], cuts[i + 1], (da - far) / (da - db))); out.push({ a, b: m, da: cap(da), db: far }, { a: m, b, da: far, db: cap(db) }); }
+    else out.push({ a, b, da: cap(da), db: cap(db) });
+  }
+  return out;
+}
+
+/** The outline of what a lamp at `p` can reach, up to the distance `far`. */
+export function reach(p, { segs, pts }, far) {
+  const out = [], cuts = pts.map((o) => Math.atan2(o[1] - p[1], o[0] - p[0]));
+  for (let i = 0; i <= 24; i++) cuts.push(-Math.PI + (i * Math.PI) / 12);
+  cuts.sort((a, b) => a - b);
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    if (cuts[i + 1] - cuts[i] < 1e-7) continue;
+    const dir = (a) => [Math.cos(a), Math.sin(a)], w = firstWall(p, dir((cuts[i] + cuts[i + 1]) / 2), segs);
+    for (const a of [cuts[i], cuts[i + 1]]) { const v = dir(a), t = w ? clamp(rayHit(p, v, w, true) ?? far, 0, far) : far; out.push([p[0] + v[0] * t, p[1] + v[1] * t]); }
+  }
+  return out;
+}
+
+/** Can light go from `p` to the object or the wall at `q`? What is within `skin` of it does not hide it. */
+export function sees(p, q, { segs }, skin) {
+  const l = dist(p, q) - skin;
+  if (l <= 0) return true;
+  const v = [((q[0] - p[0]) * l) / (l + skin), ((q[1] - p[1]) * l) / (l + skin)];
+  return !segs.some((s) => { const t = rayHit(p, v, s); return t !== null && t > 1e-4 && t < 1; });
+}
+
+/** A light fixed to a wall shines from its face, on the side of its room. */
+export function offWall(p, room, gap) {
+  let [x, y] = p;
+  if (room) for (let i = 0; i < room.poly.length; i++) {
+    const a = room.poly[i], b = room.poly[(i + 1) % room.poly.length], q = project([x, y], a, b), l = dist(a, b);
+    if (q.d >= gap || l < 20) continue;
+    const s = area(room.poly) > 0 ? 1 : -1, n = [(-(b[1] - a[1]) / l) * s, ((b[0] - a[0]) / l) * s], k = (x - q.p[0]) * n[0] + (y - q.p[1]) * n[1];
+    x += n[0] * (gap - k); y += n[1] * (gap - k);
+  }
+  return [x, y];
+}
+
 /** Local frame of an item: u across, v towards its front. */
 export function frame(item) {
   const a = ((item.rot || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
