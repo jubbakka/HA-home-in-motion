@@ -12,9 +12,9 @@ export function demoPlan() {
       rooms: [
         R("ter", "Terrasse", "Terrace", 0, 7600, 7600, 1900, { outdoor: true, floor: "deck", covered: false, temp: "sensor.out_t", hum: "sensor.out_h" }),
         R("sal", "Salon", "Living room", 0, 3400, 5000, 4200, { floor: "wood", temp: "sensor.liv_t", hum: "sensor.liv_h", motion: "binary_sensor.liv_m" }),
-        R("cui", "Cuisine", "Kitchen", 5000, 3400, 2600, 4200, { floor: "tiles" }),
+        R("cui", "Cuisine", "Kitchen", 5000, 3400, 2600, 4200, { floor: "tiles", ufh: true, heater: "climate.floor" }),
         R("cou", "Couloir", "Hallway", 0, 2200, 7600, 1200, { floor: "wood" }),
-        R("ent", "Entrée", "Entrance", 7600, 2200, 2200, 5400, { floor: "tiles" }),
+        R("ent", "Entrée", "Entrance", 7600, 2200, 2200, 5400, { floor: "tiles", ufh: true, heater: "climate.floor" }),
         R("ch1", "Chambre", "Bedroom", 0, -1600, 3600, 3800, { floor: "wood", temp: "sensor.bed_t", hum: "sensor.bed_h" }),
         R("bur", "Bureau", "Office", 3600, -1600, 2400, 3800, { floor: "carpet", temp: "sensor.off_t", hum: "sensor.off_h" }),
         R("sdb", "Salle de bain", "Bathroom", 6000, -1600, 2600, 3800, { floor: "tiles", temp: "sensor.bat_t", hum: "sensor.bat_h" }),
@@ -74,7 +74,7 @@ export function demoPlan() {
   };
 }
 
-const NAMES = { "light.liv": "Plafonnier salon", "light.floor": "Lampadaire", "light.led": "LED TV", "light.tree": "Sapin", "light.table": "Suspension", "light.off": "Bureau", "light.bed": "Chevet", "light.hall": "Spots couloir", "light.fish": "Aquarium", "person.alex": "Alex", "person.sam": "Sam", "media_player.tv": "TV", "cover.off": "Volet bureau", "light.sui": "Chevet suite", "light.enf": "Chambre d'enfant", "light.pal": "Spots palier", "cover.sui": "Volet suite" };
+const NAMES = { "climate.floor": "Plancher chauffant", "light.liv": "Plafonnier salon", "light.floor": "Lampadaire", "light.led": "LED TV", "light.tree": "Sapin", "light.table": "Suspension", "light.off": "Bureau", "light.bed": "Chevet", "light.hall": "Spots couloir", "light.fish": "Aquarium", "person.alex": "Alex", "person.sam": "Sam", "media_player.tv": "TV", "cover.off": "Volet bureau", "light.sui": "Chevet suite", "light.enf": "Chambre d'enfant", "light.pal": "Spots palier", "cover.sui": "Volet suite" };
 
 /** A stand-in for hass whose devices live on their own for a while. */
 export function demoHass(real, onChange) {
@@ -84,7 +84,7 @@ export function demoHass(real, onChange) {
   t("sensor.sui_t", 20.1, "°C", "temperature"); t("sensor.sui_h", 49, "%", "humidity"); t("sensor.enf_t", 21.8, "°C", "temperature"); t("sensor.enf_h", 51, "%", "humidity");
   for (const [id, on, c] of [["liv", 0], ["floor", 1, [255, 190, 110]], ["led", 1, [170, 90, 255]], ["tree", 1], ["table", 1], ["off", 0], ["bed", 1, [255, 170, 90]], ["hall", 0], ["fish", 1], ["sui", 1, [255, 180, 100]], ["enf", 0], ["pal", 1]]) set(`light.${id}`, on ? "on" : "off", { brightness: 220, rgb_color: c });
   const fr = isFr();
-  set("media_player.tv", "playing"); set("media_player.spk", "playing"); set("humidifier.liv", "on"); set("switch.pc", "on"); set("cover.off", "open", { current_position: 60 }); set("lock.d0", "locked"); set("camera.bed", "recording"); set("climate.bath", "heat", { hvac_action: "heating" });
+  set("media_player.tv", "playing"); set("media_player.spk", "playing"); set("humidifier.liv", "on"); set("switch.pc", "on"); set("cover.off", "open", { current_position: 60 }); set("lock.d0", "locked"); set("camera.bed", "recording"); set("climate.bath", "heat", { hvac_action: "heating" }); set("climate.floor", "heat", { hvac_action: "heating", temperature: 21 });
   set("sensor.wash", "in_use"); set("sensor.wash_phase", "main_wash"); t("sensor.wash_left", 48, "min"); set("sensor.dish", "in_use"); t("sensor.dish_left", 72, "min"); set("sensor.oven", "off"); set("sensor.print", "running"); t("sensor.print_p", 34, "%"); t("sensor.print_left", 95, "min");
   set("sensor.litter", "idle"); set("binary_sensor.litter", "off"); set("binary_sensor.feed", "off"); set("binary_sensor.smoke", "off"); set("binary_sensor.liv_m", "off"); set("binary_sensor.w1", "off"); set("binary_sensor.u3", "off"); set("binary_sensor.smoke2", "off"); set("cover.sui", "open", { current_position: 40 }); set("binary_sensor.w2", "off"); set("sensor.w3", "tilt"); set("binary_sensor.d0", "off"); set("vacuum.robot", "cleaning"); set("camera.map", "idle", { vacuum_position: { x: 5800, y: 2900 } }); set("person.alex", "home"); set("person.sam", "home"); set("weather.demo", "partlycloudy", { wind_speed: 12, wind_speed_unit: "km/h" }); set("sun.sun", "above_horizon", { elevation: 24, azimuth: 205 });
   const words = { in_use: fr ? "En marche" : "Running", main_wash: fr ? "Lavage" : "Washing", spinning: fr ? "Essorage" : "Spinning", cleaning: fr ? "Nettoyage" : "Cleaning", docked: fr ? "À la station" : "Docked", on: fr ? "Activé" : "On", off: fr ? "Désactivé" : "Off", tilt: "Oscillo", idle: fr ? "Inactif" : "Idle" };

@@ -5,6 +5,7 @@ import { CATALOG, STAIR_RISE, stairSteps, openStairs, stairLook, MATERIALS, isAc
 import { tr, nm, isFr } from "./i18n.js";
 import { roofOf, drawRoof, drawFlow } from "./roof.js";
 import { correct, realSky } from "./sky.js";
+import { floorHeat, drawCoil } from "./heating.js";
 
 const WALL = [226, 222, 214], RAIL = [120, 135, 150], THICK = 130, SLAB = 240, FULL = 2500, LINTEL = 2150;
 const FLOORS = { wood: "#b98d5e", tiles: "#8ea6b8", carpet: "#b9b2a6", concrete: "#a7a9ab", grass: "#7f9f6a", deck: "#8d7a62" };
@@ -316,7 +317,8 @@ export class Scene {
     const box = el("", this.sh), add = (t, fn, on) => { const b = el(on ? "on" : "", box, "button"); b.textContent = t; b.onclick = fn; };
     const S = this.S, name = (id) => S(id)?.attributes.friendly_name || id, fmt = (id) => this.hass.formatEntityState?.(S(id)) ?? S(id).state;
     if (S(r.temp)) add(fmt(r.temp), () => this._info(r.temp)); if (S(r.hum)) add(`${fmt(r.hum)}`, () => this._info(r.hum));
-    const seen = new Set();
+    const seen = new Set(), fl = r.ufh && !r.outdoor && S(r.heater);
+    if (fl) { const v = floorHeat(fl), d = r.heater.split(".")[0], t = fl.attributes.temperature; seen.add(r.heater); add(`${tr("ufh")} : ${tr(v > 0 ? "ufhOn" : v < 0 ? "ufhCool" : "ufhOff")}${d === "climate" && typeof t === "number" ? ` · ${String(t).replace(".", isFr() ? "," : ".")}°` : ""}`, () => this._info(r.heater), v); }
     for (const o of this.items) {
       const id = o.entity || o.asleep; if (o.room?.id !== r.id || !id || seen.has(id) || !S(id) || !o.shown) continue; seen.add(id);
       const d = id.split(".")[0], t = ["light", "switch", "input_boolean", "fan", "humidifier"].includes(d);
@@ -604,6 +606,7 @@ export class Scene {
       else if (f === "grass") { g.strokeStyle = "rgba(30,60,20,.28)"; for (let i = 0; i < 260; i++) { const x = x0 + ((i * 7919) % 997) / 997 * (x1 - x0), y = y0 + ((i * 6101) % 991) / 991 * (y1 - y0); g.moveTo(x, y); g.lineTo(x + 25, y - 70); } }
       g.stroke(); g.fillStyle = `rgba(8,12,34,${1 - amb})`; g.fillRect(x0, y0, x1 - x0, y1 - y0);
       if (heat) { const src = r[heat === "t" ? "temp" : "hum"] ? r : M.rooms.find((q) => q.grp === r.grp && q[heat === "t" ? "temp" : "hum"]), hv = src && this.num(src[heat === "t" ? "temp" : "hum"]); g.fillStyle = hv == null ? "rgba(70,76,90,.72)" : `rgba(${heatColor(heat, hv).join()},.8)`; g.fillRect(x0, y0, x1 - x0, y1 - y0); }
+      if (r.ufh && !r.outdoor && !heat) { const v = this.ease(`u${r.id}`, floorHeat(this.S(r.heater)), 1600); if (Math.abs(v) > 0.01) this.busy = true; drawCoil(g, r, v, T, !!this.edit); }
       const mo = r.motion && this.on(r.motion) && !heat, mv = r.motion ? this.ease(`m${r.id}`, mo ? 1 : 0, 900) : 0;
       if (mv > 0.01) { this.busy = true; for (let i = 0; i < 3; i++) { const f2 = (T * 0.4 + i / 3) % 1; g.beginPath(); g.arc(r.at[0], r.at[1], 150 + f2 * 1700, 0, 6.3); g.strokeStyle = `rgba(255,220,130,${0.6 * (1 - f2) * mv})`; g.lineWidth = 45; g.stroke(); } }
       if (this.focus === r.id || this.selRoom === r.id) { g.strokeStyle = "#8fb2ff"; g.lineWidth = 110; g.beginPath(); path(r.poly); g.stroke(); }

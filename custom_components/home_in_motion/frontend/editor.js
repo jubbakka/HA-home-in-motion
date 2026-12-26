@@ -5,6 +5,7 @@ import { supports, carried, follow, canStand, tiersOf } from "./stack.js";
 import { sofaDims } from "./sofa.js";
 import { STAIRS, stairSteps, stairLook, MATERIALS, RAIL_SIDES, RAIL_STYLES, railEdges, railColor, PENDANT, pendantLamps, CATALOG, GROUPS, guessType } from "./items.js";
 import { Scene } from "./engine.js";
+import { HEATERS, isFloorHeat } from "./heating.js";
 import { tr, nm } from "./i18n.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -394,20 +395,23 @@ export class Editor {
     this.check(tr("outdoor"), r.outdoor, (v) => (r.outdoor = v)); if (r.outdoor) this.check(tr("covered"), r.covered, (v) => (r.covered = v));
     if (!r.outdoor && !r.void) this.check(tr("tall"), r.tall, (v) => { r.tall = v || undefined; this.inspect(true); }); if (r.tall && !r.outdoor && !r.void) this.check(tr("beams"), r.beams !== false, (v) => (r.beams = v ? undefined : false)); if (!r.outdoor && !r.tall && this.levelIx) this.check(tr("voidRoom"), r.void, (v) => (r.void = v || undefined)); if (r.void) mk("p", "mu", this.in, tr("voidHelp"));
     if (this.level.rooms.length > 1) { this.check(tr("freeRoom"), r.free, (v) => (r.free = v || undefined)); if (r.free) mk("p", "mu", this.in, tr("freeHelp")); }
+    if (!r.outdoor && !r.void) { this.check(tr("ufh"), r.ufh, (v) => { r.ufh = v || undefined; if (v) r.heater ||= this._heaterOf(r.area); this.inspect(true); }); if (r.ufh) { this.pick(tr("heater"), r.heater, HEATERS, null, (v) => (r.heater = v)); mk("p", "mu", this.in, tr("ufhHelp")); } }
     const A = Object.values(this.hass.areas || {}).sort((a, b) => a.name.localeCompare(b.name));
     if (A.length) { this.choice(tr("area"), r.area || "", [["", tr("none")], ...A.map((a) => [a.area_id, a.name])], (v) => { r.area = v || undefined; if (v) this._linkArea(r, A.find((a) => a.area_id === v)); }); if (r.area) this.button(tr("addArea"), () => this._fillArea(r), "p", "mdi:auto-fix"); }
     this.pick(tr("tempEntity"), r.temp, ["sensor"], "temperature", (v) => (r.temp = v)); this.pick(tr("humEntity"), r.hum, ["sensor"], "humidity", (v) => (r.hum = v)); this.pick(tr("motionEntity"), r.motion, ["binary_sensor"], "motion", (v) => (r.motion = v));
     this.button(tr("delete"), () => this.remove(), "d", "mdi:delete-outline");
   }
+  /** The thermostat of an area, the one of the floor first. */
+  _heaterOf(area) { if (!area) return; const S = this.hass.states, ids = Object.keys(S).filter((i) => i.startsWith("climate.") && this.areaOf(i) === area); return ids.find((i) => isFloorHeat(i, S[i].attributes.friendly_name)) || (ids.length === 1 && guessType(ids[0], S[ids[0]]) === "radiator" ? ids[0] : undefined); }
   _linkArea(r, a) {
     if (/^(Pièce|Room) \d+$/.test(r.name)) r.name = a.name; const S = this.hass.states, ids = Object.keys(S).filter((i) => this.areaOf(i) === a.area_id);
     r.temp ||= a.temperature_entity_id || ids.find((i) => S[i].attributes.device_class === "temperature" && !/cpu|gpu|proc|disk|target|consigne|chip|device_temp/i.test(i)); r.hum ||= a.humidity_entity_id || ids.find((i) => S[i].attributes.device_class === "humidity"); r.motion ||= ids.find((i) => ["motion", "occupancy", "presence"].includes(S[i].attributes.device_class));
   }
   _fillArea(r) {
-    const S = this.hass.states, used = new Set(this.plan.levels.flatMap((l) => l.items.map((i) => i.entity)).concat(r.motion)), seen = new Set(), add = [];
+    const S = this.hass.states, floor = !r.outdoor && !r.void && !r.ufh && Object.keys(S).find((i) => i.startsWith("climate.") && this.areaOf(i) === r.area && isFloorHeat(i, S[i].attributes.friendly_name)), used = new Set(this.plan.levels.flatMap((l) => l.items.map((i) => i.entity)).concat(r.motion, this.plan.levels.flatMap((l) => l.rooms.map((q) => q.ufh && q.heater)), floor)), seen = new Set(), add = [];
     for (const id of Object.keys(S)) { const e = this.hass.entities?.[id]; if (this.areaOf(id) !== r.area || used.has(id) || e?.hidden || e?.entity_category) continue; const t = guessType(id, S[id]); if (!t) continue; const k = `${e?.device_id || id}:${t}`; if (e?.device_id && t !== "ceiling" && seen.has(k)) continue; seen.add(k); add.push([t, id]); }
-    if (!add.length) return this.toast(tr("nothingToAdd")); const b = bounds(r.poly), spots = []; for (let y = b.y0 + 450; y < b.y1 - 250; y += 600) for (let x = b.x0 + 450; x < b.x1 - 250; x += 600) if (inside([x, y], r.poly) && !this.level.items.some((i) => dist([i.x, i.y], [x, y]) < 420)) spots.push([x, y]);
-    this.edit(() => add.forEach(([t, id], n) => { const q = t === "ceiling" && n === 0 ? centroid(r.poly) : spots[Math.floor(((n + 0.5) * spots.length) / add.length)] || centroid(r.poly), i = { id: uid(), type: t, x: Math.round(q[0]), y: Math.round(q[1]), entity: id }; if (t === "vacuum") i.map = this._mapFor(); if (spots.length) this._stick(i, true); this.level.items.push(i); })); this.toast(`${add.length} ${tr("added")}`);
+    if (!add.length && !floor) return this.toast(tr("nothingToAdd")); const b = bounds(r.poly), spots = []; for (let y = b.y0 + 450; y < b.y1 - 250; y += 600) for (let x = b.x0 + 450; x < b.x1 - 250; x += 600) if (inside([x, y], r.poly) && !this.level.items.some((i) => dist([i.x, i.y], [x, y]) < 420)) spots.push([x, y]);
+    this.edit(() => { if (floor) { r.ufh = true; r.heater = floor; } add.forEach(([t, id], n) => { const q = t === "ceiling" && n === 0 ? centroid(r.poly) : spots[Math.floor(((n + 0.5) * spots.length) / add.length)] || centroid(r.poly), i = { id: uid(), type: t, x: Math.round(q[0]), y: Math.round(q[1]), entity: id }; if (t === "vacuum") i.map = this._mapFor(); if (spots.length) this._stick(i, true); this.level.items.push(i); }); }); this.toast(`${add.length + (floor ? 1 : 0)} ${tr("added")}`); if (floor) this.inspect(true);
   }
   _opening(o) {
     this.title(tr(o.type), { door: "mdi:door", garage: "mdi:garage-variant", passage: "mdi:wall" }[o.type] || "mdi:window-closed-variant"); const l = dist(o.a, o.b), glass = o.type === "window" || o.type === "french";
@@ -458,7 +462,7 @@ export class Editor {
   }
   _catalog() {
     this.title(tr("object"), "mdi:sofa-outline"); const s = mk("input", "", this.field(tr("search"))); s.type = "search"; s.placeholder = tr("searchPh"); s.parentElement.classList.add("sr"); s.onkeydown = (e) => { if (e.key === "Enter" && s.value.trim()) box.querySelector("button")?.click(); }; if (!this.sm) setTimeout(() => s.isConnected && s.focus({ preventScroll: true })); const box = mk("div", "", this.in), words = (d) => norm(`${d.n.fr} ${d.n.en} ${d.k || ""} ${nm(GROUPS[d.g])} ${Object.values(d.styles || {}).map((n) => `${n.fr} ${n.en}`).join(" ")}`), norm = (t) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    const list = () => { box.textContent = ""; const q = norm(s.value.trim()); let any = 0; for (const g in GROUPS) { const m = Object.entries(CATALOG).filter(([, d]) => d.g === g && (!q || q.split(/\s+/).every((w) => words(d).includes(w)))); if (!m.length) continue; any = 1; mk("h3", "", box, nm(GROUPS[g])); const r = mk("div", "gr", box); for (const [k, d] of m) { const b = mk("button", "", r); icon(d.i, b); mk("span", "", b, nm(d.n)); b.onclick = () => { this.setTool("place"); this.ghost = { id: "g", type: k, x: this.v.x - 9999, y: this.v.y - 9999 }; this.help(tr("helpPlace") + nm(d.n)); }; } } if (!any) mk("p", "mu", box, tr("noResult")); }; s.oninput = list; list();
+    const list = () => { box.textContent = ""; const q = norm(s.value.trim()); let any = 0; for (const g in GROUPS) { const m = Object.entries(CATALOG).filter(([, d]) => d.g === g && (!q || q.split(/\s+/).every((w) => words(d).includes(w)))); if (!m.length) continue; any = 1; mk("h3", "", box, nm(GROUPS[g])); const r = mk("div", "gr", box); for (const [k, d] of m) { const b = mk("button", "", r); icon(d.i, b); mk("span", "", b, nm(d.n)); b.onclick = () => { this.setTool("place"); this.ghost = { id: "g", type: k, x: this.v.x - 9999, y: this.v.y - 9999 }; this.help(tr("helpPlace") + nm(d.n)); }; } } if (!any) mk("p", "mu", box, tr(/planch|chauffa|under ?floor|floor h/.test(q) ? "ufhWhere" : "noResult")); }; s.oninput = list; list();
   }
 
   // --------------------------------------------------------------- picture
