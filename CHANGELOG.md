@@ -4,11 +4,25 @@
 
 - L'escalier peut être creux : touche-le sur le plan et coche « Escalier creux, on voit à travers ». Il ne reste que les marches et leurs supports, et on voit ce qui se trouve dessous.
 - Le choix existe pour l'escalier droit, le quart tournant et le demi-tour. Le colimaçon est déjà ajouré.
+- Tous les escaliers changent de matériau : uni, bois, métal, béton, marbre ou verre, avec la couleur de ton choix. Les marches et la structure se règlent séparément.
+- Pas besoin de redémarrer Home Assistant si tu as déjà la 0.7.3 : recharge l'intégration, puis la page.
 
 **English**
 
 - Stairs can be open: tap them on the plan and tick "Open stairs, you can see through". Only the steps and their supports remain, and you can see what is underneath.
 - This works for straight, quarter turn and half turn stairs. The spiral is already open.
+- Every staircase can change material: plain, wood, metal, concrete, marble or glass, in the colour you like. Steps and structure are set separately.
+- No need to restart Home Assistant if you already have 0.7.3: reload the integration, then the page.
+
+## 0.7.3
+
+- Fini le redémarrage à chaque mise à jour : télécharge la nouvelle version, puis va dans Paramètres → Appareils et services → Home in Motion → ⋮ → Recharger, et recharge la page.
+- Il faut encore redémarrer une fois pour installer cette version. Ensuite, les notes préciseront quand un redémarrage est nécessaire.
+
+**English**
+
+- No more restart for every update: download the new version, then go to Settings → Devices & services → Home in Motion → ⋮ → Reload, and refresh the page.
+- This version itself still needs one restart. After that, the notes will say when a restart is needed.
 
 ## 0.7.2
 

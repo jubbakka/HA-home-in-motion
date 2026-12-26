@@ -165,16 +165,32 @@ export function stairSteps(o) {
 }
 /** Stairs one can see through: a spiral always is, the others when `open` is set. */
 export const openStairs = (o) => o.type === "stairs" && !!o.open && o.shape !== "spiral";
+/** What stairs are made of: name, colour until one is chosen, `a` how much hides what is behind. */
+export const MATERIALS = {
+  plain: { n: N("Uni", "Plain"), c: WOOD }, wood: { n: N("Bois", "Wood"), c: [164, 118, 74] }, metal: { n: N("Métal", "Metal"), c: [98, 104, 114] },
+  concrete: { n: N("Béton", "Concrete"), c: [172, 171, 166] }, marble: { n: N("Marbre", "Marble"), c: [232, 230, 226] }, glass: { n: N("Verre", "Glass"), c: [176, 218, 228], a: 0.4 },
+};
+/** Steps, and what carries them: { mat, c } each. The structure matches the steps until it is chosen. */
+export function stairLook(o) {
+  const own = MATERIALS[o.mat2] || o.rgb2, mat = MATERIALS[o.mat] ? o.mat : "plain", mat2 = MATERIALS[o.mat2] ? o.mat2 : own ? "plain" : mat, c = o.rgb || MATERIALS[mat].c;
+  return { step: { mat, c }, frame: { mat: mat2, c: o.rgb2 || (own ? MATERIALS[mat2].c : c) }, own: !!own };
+}
+function stairParts(o) {
+  const { step, frame, own } = stairLook(o), tread = 40;
+  if (openStairs(o)) return openStairParts(o, step, own ? frame : { ...frame, c: frame.c.map((x) => Math.round(x * 0.72)) });
+  if (o.shape === "spiral") return [...stairSteps(o).map((p) => ({ q: p.q, z0: p.t * STAIR_RISE - 70, z1: p.t * STAIR_RISE, ...step })), { ...C(0, 0, 60, 0, STAIR_RISE + 60, GREY, { n: 8 }), ...(own ? frame : {}) }];
+  return stairSteps(o).flatMap((p) => { const z = p.t * STAIR_RISE; return own ? [{ q: p.q, z0: 0, z1: z - tread, ...frame }, { q: p.q, z0: z - tread, z1: z, ...step }] : [{ q: p.q, z0: 0, z1: z, ...step }]; });
+}
 /** Thin treads on stepped stringers, with nothing in between. */
-function openStairParts(o, c) {
-  const steps = stairSteps(o), rise = STAIR_RISE / steps.length, dark = c.map((x) => Math.round(x * 0.72)), tread = 40, beam = 45;
+function openStairParts(o, step, frame) {
+  const steps = stairSteps(o), rise = STAIR_RISE / steps.length, tread = 40, beam = 45;
   return steps.flatMap(({ q, t, side }) => {
     const z = t * STAIR_RISE - tread, mid = [(q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2];
-    return [{ q, z0: z, z1: z + tread, c }, ...side.map((j) => {
+    return [{ q, z0: z, z1: z + tread, ...step }, ...side.map((j) => {
       const a = q[j], b = q[(j + 1) % 4], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
       let n = [(a[1] - b[1]) / l, (b[0] - a[0]) / l]; if ((mid[0] - a[0]) * n[0] + (mid[1] - a[1]) * n[1] < 0) n = [-n[0], -n[1]];
       const inn = (p) => [p[0] + n[0] * beam, p[1] + n[1] * beam];
-      return { q: [a, b, inn(b), inn(a)], z0: Math.max(0, z - rise - 50), z1: z, c: dark };
+      return { q: [a, b, inn(b), inn(a)], z0: Math.max(0, z - rise - 50), z1: z, ...frame };
     })];
   });
 }
@@ -330,7 +346,7 @@ export const CATALOG = {
   plant: { g: "furniture", i: "mdi:flower", s: [450, 450], n: N("Plante", "Plant"), dom: ["plant", "sensor", "binary_sensor"], parts: (o) => { const r = o.w / 2; return [C(0, 0, r * 0.55, 0, 280, POT, { r2: r * 0.7 }), C(0, 0, r * 0.45, 280, 520, GREEN, { r2: r, n: 9 }), C(0, 0, r, 520, 860, GREEN.map((n) => n * 1.12), { r2: r * 0.35, n: 9 })]; } },
   mirror: { g: "furniture", i: "mdi:mirror", s: [700, 60], n: N("Miroir", "Mirror"), dom: [], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 60, 1300, [170, 196, 214])] },
   piano: { g: "furniture", i: "mdi:piano", s: [1450, 600], n: N("Piano", "Piano"), dom: [], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, 0, 0, 1050, DARK), B(-o.w / 2, 0, o.w / 2, o.d / 2, 600, 700, WHITE)] },
-  stairs: { g: "furniture", i: "mdi:stairs", s: [950, 2800], n: N("Escalier", "Stairs"), dom: [], size: stairSize, parts: (o) => { const c = o.rgb || WOOD, spiral = o.shape === "spiral"; if (openStairs(o)) return openStairParts(o, c); return [...stairSteps(o).map((p) => ({ q: p.q, z0: spiral ? p.t * STAIR_RISE - 70 : 0, z1: p.t * STAIR_RISE, c })), ...(spiral ? [C(0, 0, 60, 0, STAIR_RISE + 60, GREY, { n: 8 })] : [])]; } },
+  stairs: { g: "furniture", i: "mdi:stairs", s: [950, 2800], n: N("Escalier", "Stairs"), dom: [], size: stairSize, parts: stairParts },
   pillar: { g: "furniture", i: "mdi:pillar", s: [300, 300], n: N("Poteau, gaine", "Pillar, shaft"), dom: [], parts: box(1050, [226, 222, 214]) },
 
   // Bathroom

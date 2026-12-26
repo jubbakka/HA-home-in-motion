@@ -1,6 +1,6 @@
 // The living model: draws a compiled plan on a canvas and keeps it moving.
 import { compile, frame, pictureOf, paintOrder, labelPoint, project, clamp, lerp, dist, bounds, inside } from "./geometry.js";
-import { CATALOG, STAIR_RISE, stairSteps, openStairs, isActive, phaseOf, minutesOf } from "./items.js";
+import { CATALOG, STAIR_RISE, stairSteps, openStairs, stairLook, MATERIALS, isActive, phaseOf, minutesOf } from "./items.js";
 import { tr, nm, isFr } from "./i18n.js";
 import { roofOf, drawRoof, drawFlow } from "./roof.js";
 import { correct, realSky } from "./sky.js";
@@ -160,7 +160,7 @@ export class Scene {
       // Steps in a row share one rail.
       for (let k = 0; k < rails.length; k++) for (let n = 0; n < rails.length; n++) { const [a, b] = rails[k], [c, d] = rails[n]; if (k !== n && dist(b, c) < 2 && project(b, a, d).d < 2) { rails[k] = [a, d]; rails.splice(n, 1); k = -1; break; } }
       for (const [a, b] of rails) { const l = dist(a, b); piece(a, b, [(b[0] - a[0]) / l, (b[1] - a[1]) / l], 40, 0, Math.min(600, H), RAIL); }
-      f.holes.push({ id: s.id, steps });
+      f.holes.push({ id: s.id, steps, c: stairLook({ ...s, rgb: hex(s.color) }).step.c });
     }
     f.vaults = M.rooms.filter((r) => r.tall && !r.outdoor && !r.void).map((r) => this._vault(r, M));
     for (const r of M.rooms) {
@@ -169,7 +169,7 @@ export class Scene {
       r.elb = el("o lb", this.lay, "button"); r.elb.onclick = () => { if (this.edit) return this.edit.room(r.id); this.focus = this.focus === r.id ? null : r.id; this.update(); };
     }
     f.items = M.items.filter((i) => CATALOG[i.type]).map((it) => {
-      const def = CATALOG[it.type], [sw, sd] = def.size ? def.size(it) : def.s, o = { ...it, w: it.w || sw, d: it.d || sd, rgb: hex(it.color) }, F = frame(o);
+      const def = CATALOG[it.type], [sw, sd] = def.size ? def.size(it) : def.s, o = { ...it, w: it.w || sw, d: it.d || sd, rgb: hex(it.color), rgb2: hex(it.color2) }, F = frame(o);
       o.fl = f; o.def = def; o.F = F; o.grp = M.groupOf(o.room); o.foot = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => F((a * o.w) / 2, (b * o.d) / 2));
       if (it.entity || it.asleep || it.power) { o.eic = el("o ic", this.lay, "button"); const ic = el("", o.eic, "ha-icon"); ic.setAttribute("icon", it.icon || def.i); o.eic.onclick = (e) => (this.edit ? e.detail || this.edit.tap(null, o.id) : this._tap(o)); }
       if (def.lamp) f.lamps.push(o);
@@ -612,7 +612,7 @@ export class Scene {
     }
 
     // Stairs coming up from the floor below, darker as they go down
-    for (const q of f.holes) { floor(); for (const p of q.steps) { g.beginPath(); path(p.q); g.fillStyle = rgb([150, 108, 70], amb * (0.12 + 0.72 * p.t * p.t)); g.fill(); g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 18; g.stroke(); } }
+    for (const q of f.holes) { floor(); for (const p of q.steps) { g.beginPath(); path(p.q); g.fillStyle = rgb(q.c, amb * (0.12 + 0.72 * p.t * p.t)); g.fill(); g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 18; g.stroke(); } }
 
     // Flat things: rugs, camera cones, ripples
     const ctxOf = (o) => ({ item: o, t: T, on: o.v1, k, pt: (u, v, z) => { const q = o.F(u, v); return P(q[0], q[1], z); }, faces: (n) => { const a = ((o.rot || 0) * Math.PI) / 180, X = n[0] * Math.cos(a) - n[1] * Math.sin(a), Y = n[0] * Math.sin(a) + n[1] * Math.cos(a); return X * view[0] + Y * view[1] > 0.02; }, v: clamp(o.lm, 0, 1), col: o.def.lamp ? (o.effect ? null : o.lit) : null, effect: o.effect, phase: o.ph, progress: o.prog, done: o.done, occupied: o.occ || 0, heat: o.heatMode, jx: o.jx || 0, jy: o.jy || 0 });
@@ -635,7 +635,7 @@ export class Scene {
       if (!o.shown || !o.def.parts) continue;
       const shake = o.def.shake && o.v1 > 0 && !heat && !this.still ? o.def.shake * (o.ph === "spin" ? 24 : 8) * o.v1 : 0; o.jx = shake * Math.sin(T * 47); o.jy = shake * Math.cos(T * 39);
       const parts = o.def.parts({ ...o, on: o.v1, level: o.lvl }), z1 = parts.reduce((a, p) => Math.max(a, p.z1), 0), z0 = parts.reduce((a, p) => Math.min(a, p.z0), 9999), T0 = (q) => o.F(q[0] + o.jx, q[1] + o.jy);
-      const list = parts.map((p) => ({ p: p.q.map(T0), top: p.top && p.top.map(T0), z0: p.z0, z1: p.z1, c: p.c, round: p.round }));
+      const list = parts.map((p) => ({ p: p.q.map(T0), top: p.top && p.top.map(T0), z0: p.z0, z1: p.z1, c: p.c, mat: p.mat, round: p.round }));
       // Things can stand under open stairs: each piece finds its own place in the drawing order.
       if (openStairs(o)) for (const p of list) units.push({ p: p.p, z0: p.z0, z1: p.z1, item: o, list: [p] });
       else units.push({ p: o.foot, z0, z1, item: o, list });
@@ -650,11 +650,25 @@ export class Scene {
     if (f.order?.key === key) list = f.order.ix.map((i) => units[i]);
     else { units.forEach((u, i) => (u.ix = i)); list = paintOrder(units, view, right); f.order = { key, ix: list.map((u) => u.ix) }; }
     const face = (q, col) => { g.beginPath(); path(q); g.fillStyle = g.strokeStyle = col; g.lineWidth = 0.6; g.fill(); g.stroke(); };
+    // Grain, veins or shine on top of a step; `f` runs across it, `e` along its length.
+    const texture = (q, z, mat, v) => {
+      const flip = dist(q[0], q[1]) < dist(q[1], q[2]), [A, B, C, D] = flip ? [q[1], q[2], q[3], q[0]] : q, at = (e, f) => { const m = (i) => lerp(lerp(A[i], B[i], e), lerp(D[i], C[i], e), f); return P(m(0), m(1), z); }, deep = Math.min(dist(A, D), dist(B, C)) || 1;
+      const line = (pts) => { g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(...p) : g.moveTo(...p))); g.stroke(); }, n = Math.max(2, Math.round(Math.max(dist(A, D), dist(B, C)) / 75));
+      g.save(); g.beginPath(); path(q.map((p) => P(p[0], p[1], z))); g.clip();
+      if (mat === "wood") { g.strokeStyle = `rgba(45,22,6,${0.24 * v})`; g.lineWidth = Math.max(0.6, 9 * k); for (let i = 1; i < n; i++) line([0, 0.25, 0.5, 0.75, 1].map((e, j) => at(e, (i + 0.32 * Math.sin(i * 2.4 + j * 1.7)) / n))); }
+      else if (mat === "marble") { g.strokeStyle = `rgba(110,116,128,${0.5 * v})`; g.lineWidth = Math.max(0.6, 11 * k); const m = Math.max(2, Math.round(dist(A, B) / 330)); for (let i = 0; i < m; i++) line([0, 0.3, 0.65, 1].map((f, j) => at((i + 0.25 + f * 0.5 + 0.12 * Math.sin(i * 3.1 + j * 2.3 + deep)) / m, f))); }
+      else if (mat === "concrete") { g.fillStyle = `rgba(60,60,58,${0.3 * v})`; const r = Math.max(0.5, 9 * k); for (let i = 0; i < n * 9; i++) { const p = at(((i * 7919) % 997) / 997, ((i * 6101) % 991) / 991); g.fillRect(p[0] - r / 2, p[1] - r / 2, r, r); } }
+      else if (mat === "metal" || mat === "glass") { const a = at(0, 0), b = at(1, 1), s = g.createLinearGradient(...a, ...b), w = `rgba(255,255,255,${(mat === "glass" ? 0.5 : 0.34) * v})`; s.addColorStop(0.25, "rgba(255,255,255,0)"); s.addColorStop(0.45, w); s.addColorStop(0.6, "rgba(255,255,255,0)"); g.fillStyle = s; g.fillRect(-1e5, -1e5, 2e5, 2e5); }
+      g.restore();
+    };
     const solid = (p, v, out = 0) => {
+      const see = MATERIALS[p.mat]?.a; if (see) { g.save(); g.globalAlpha *= see; }
       const top = p.top || p.p, n = p.p.length, b0 = p.p.map((q) => P(q[0], q[1], p.z0)), b1 = top.map((q) => P(q[0], q[1], p.z1)); let A = 0;
       for (let i = 0; i < n; i++) A += p.p[i][0] * p.p[(i + 1) % n][1] - p.p[(i + 1) % n][0] * p.p[i][1];
       for (let i = 0; i < n; i++) { if (out && p.join && ((i === 1 && p.join[0]) || (i === 3 && p.join[1]))) continue; const a = p.p[i], e = p.p[(i + 1) % n]; let nx = e[1] - a[1], ny = a[0] - e[0]; if (A < 0) { nx = -nx; ny = -ny; } const l = Math.hypot(nx, ny) || 1, d = (nx * view[0] + ny * view[1]) / l; if (d <= 0) continue; const side = Math.abs((nx * right[0] + ny * right[1]) / l); const sunny = out ? out * bright * slant * 0.34 * Math.max(0, -(nx * sd[0] + ny * sd[1]) / l) : 0; face([b0[i], b0[(i + 1) % n], b1[(i + 1) % n], b1[i]], rgb(p.c, sunny + v * (nx * right[0] > 0 ? 0.82 - 0.2 * side : 0.82 - 0.1 * side))); }
       face(b1, rgb(p.c, v * 1.02));
+      if (see) g.restore();
+      if (p.mat && p.mat !== "plain" && n === 4) texture(top, p.z1, p.mat, Math.min(1, v));
     };
     for (const u of list) {
       if (u.item) {
