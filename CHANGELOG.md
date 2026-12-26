@@ -26,6 +26,18 @@
 - The piano and drum kit you already placed stay where they are, they are just listed under "Music".
 - No need to restart Home Assistant if you already have 0.7.3: reload the integration, then the page.
 
+## 0.7.11
+
+- La lumière ne traverse plus les murs. Le soleil qui entre par une fenêtre s'arrête à la première cloison, même entre deux pièces reliées par un passage. Même chose pour les lampes, le sapin et la télé : leur lumière passe par l'ouverture, pas à travers le mur.
+- Quand une autre partie du logement fait de l'ombre à une fenêtre, le soleil n'y entre plus.
+- Pas besoin de redémarrer Home Assistant si tu as déjà la 0.7.3 : recharge l'intégration, puis la page.
+
+**English**
+
+- Light no longer goes through walls. Sun coming in by a window stops at the first wall, even between two rooms joined by a passage. The same goes for lamps, the Christmas tree and the TV: their light goes through the opening, not through the wall.
+- When another part of the home shades a window, the sun no longer comes in there.
+- No need to restart Home Assistant if you already have 0.7.3: reload the integration, then the page.
+
 ## 0.7.10
 
 - Déplace-toi dans le plan en 3D : garde le clic molette enfoncé et glisse. Maj + glisser marche aussi, et deux doigts sur un écran tactile.

@@ -1,5 +1,5 @@
 // The living model: draws a compiled plan on a canvas and keeps it moving.
-import { compile, frame, pictureOf, paintOrder, labelPoint, project, clamp, lerp, dist, bounds, inside } from "./geometry.js";
+import { compile, frame, pictureOf, paintOrder, labelPoint, project, clamp, lerp, dist, bounds, inside, lightWalls, strips, reach, sees, offWall } from "./geometry.js";
 import { supports, topOf, baseOf } from "./stack.js";
 import { CATALOG, STAIR_RISE, stairSteps, openStairs, stairLook, MATERIALS, isActive, phaseOf, minutesOf } from "./items.js";
 import { tr, nm, isFr } from "./i18n.js";
@@ -132,7 +132,7 @@ export class Scene {
 
   /** One floor, ready to draw; `i` is its place in the stack. */
   _floorOf(level, i) {
-    const M = compile(level), H = this.H, ix = this.plan.levels.indexOf(level), f = { level, i, ix, m: M, wallPrims: [], lamps: [], holes: [], order: null };
+    const M = compile(level), H = this.H, ix = this.plan.levels.indexOf(level), f = { level, i, ix, stop: lightWalls(M, THICK), m: M, wallPrims: [], lamps: [], holes: [], order: null };
     // Walls are cut in short pieces so that the light can vary along them.
     const piece = (a, b, u, t, z0, z1, c, more) => {
       const L = dist(a, b), n = Math.max(1, Math.round(L / 900));
@@ -177,6 +177,8 @@ export class Scene {
       if (def.picture) o.shot = pictureOf(o, M);
       // Light comes from the object, or from the picture it throws.
       if (def.glow) o.src = o.shot ? F(0, o.shot.d) : [o.x, o.y];
+      // Walls stop it, even between rooms that share their light.
+      if (def.lamp || def.glow) { const p = o.src || [o.x, o.y]; o.from = offWall(p, M.roomAt(p) || o.room, THICK / 2 + 20); o.reach = reach(o.from, f.stop, def.glow ? 9000 : def.lamp * 1.1); o.seen = new Map(); }
       return o;
     });
     // What stands on what: the height follows, even on a desk that moves.
@@ -576,7 +578,8 @@ export class Scene {
     }
     for (const o of items) o.lift = this._lift(o);
     const lampOn = f.lamps.filter((o) => o.shown && o.v1 > 0.005 && !heat);
-    const lum = (x, y, grp) => { let v = amb; for (const l of lampOn) { if (l.grp !== grp) continue; const d = Math.hypot(x - l.x, y - l.y) / l.def.lamp; if (d < 1) v += 0.5 * (1 - d) * l.v1 * l.bri; } for (const o of glows) if (o.grp === grp) { const d = Math.hypot(x - o.src[0], y - o.src[1]) / 3600; if (d < 1) v += 0.28 * (1 - d) * o.v1; } return Math.min(1.08, v + 0.12); };
+    const lit = (o, x, y) => { const key = `${Math.round(x)},${Math.round(y)}`; let v = o.seen.get(key); if (v === undefined) { if (o.seen.size > 3000) o.seen.clear(); o.seen.set(key, (v = sees(o.from, [x, y], f.stop, THICK + 70))); } return v; };
+    const lum = (x, y, grp) => { let v = amb; for (const l of lampOn) { if (l.grp !== grp) continue; const d = Math.hypot(x - l.x, y - l.y) / l.def.lamp; if (d < 1 && lit(l, x, y)) v += 0.5 * (1 - d) * l.v1 * l.bri; } for (const o of glows) if (o.grp === grp) { const d = Math.hypot(x - o.src[0], y - o.src[1]) / 3600; if (d < 1 && lit(o, x, y)) v += 0.28 * (1 - d) * o.v1; } return Math.min(1.08, v + 0.12); };
     const glows = items.filter((o) => o.def.glow && o.shown && o.v1 > 0.005 && !heat);
 
     if (f.gone) return this._labels(f, foc);
@@ -613,9 +616,15 @@ export class Scene {
       const beam = (p, q, n, z0, z1, depth, fn) => {
         const ic = sd[0] * n[0] + sd[1] * n[1]; if (ic < 0.05) return;
         const zt = depth ? Math.min(z1, 2500 - (depth / ic) * tn) : z1; if (zt <= z0) return;
-        const at = (a, z) => [a[0] + (sd[0] * z) / tn, a[1] + (sd[1] * z) / tn];
+        // Each strip of light stops at the first wall. Outside, the walls the sun passes over put the foot of the window in the shade.
+        const from = (a, d) => [a[0] + sd[0] * d, a[1] + sd[1] * d], back = [-sd[0], -sd[1]], spots = [];
+        for (const o of strips(p, q, back, f.stop, (FULL - z0) / tn)) for (const i of strips(o.a, o.b, sd, f.stop, zt / tn)) {
+          const edge = (a, d) => { const t = dist(o.a, a) / dist(o.a, o.b), d0 = FULL / tn - lerp(o.da, o.db, t); return [d0, Math.max(d0, d)]; }, [a0, a1] = edge(i.a, i.da), [b0, b1] = edge(i.b, i.db);
+          if (a1 > a0 || b1 > b0) spots.push([from(i.a, a0), from(i.b, b0), from(i.b, b1), from(i.a, a1)]);
+        }
+        if (!spots.length) return;
         g.save(); clipTo(fn); g.globalCompositeOperation = "lighter"; g.fillStyle = `rgba(255,${Math.round(176 + 50 * w1)},${Math.round(96 + 92 * w1)},${bright * (0.2 + 0.22 * Math.min(1, ic * 1.5))})`;
-        g.beginPath(); path([at(p, z0), at(q, z0), at(q, zt), at(p, zt)]); g.fill(); g.restore();
+        g.beginPath(); spots.forEach(path); g.fill(); g.restore();
       };
       for (const o of M.openings) {
         if (!o.exterior || !o.inRoom || !["window", "french"].includes(o.type) && !(o.type === "garage")) continue;
@@ -628,13 +637,13 @@ export class Scene {
 
     // Lamps and screens on the floor
     for (const l of lampOn) {
-      g.save(); clipTo((r) => (l.room ? r.grp === l.grp : true)); g.globalCompositeOperation = "lighter";
+      g.save(); clipTo((r) => (l.room ? r.grp === l.grp : true)); g.beginPath(); path(l.reach); g.clip(); g.globalCompositeOperation = "lighter";
       const R = l.def.lamp, col = l.effect ? [Math.round(150 + 105 * Math.sin(T * 0.7)), Math.round(120 + 100 * Math.sin(T * 0.7 + 2.1)), Math.round(150 + 105 * Math.sin(T * 0.7 + 4.2))] : l.lit, a = l.v1 * l.bri, q = g.createRadialGradient(l.x, l.y, 0, l.x, l.y, R);
       q.addColorStop(0, `rgba(${col.join()},${0.46 * a})`); q.addColorStop(0.45, `rgba(${col.join()},${0.19 * a})`); q.addColorStop(1, `rgba(${col.join()},0)`); g.fillStyle = q; g.fillRect(l.x - R, l.y - R, R * 2, R * 2); g.restore();
     }
     for (const o of glows) {
       const f = 0.86 + 0.14 * Math.sin(T * 2.6) * Math.sin(T * 1.3), p = o.shot, hw = (p ? p.w : o.w) / 2, v0 = p ? p.d : 0, v1 = p ? v0 - 3700 : 3700, col = o.type === "tv" || p ? [120 + 30 * Math.sin(T * 0.6), 140 + 20 * Math.sin(T * 0.9), 255].map(Math.round) : o.def.glow;
-      g.save(); clipTo((r) => (o.room ? r.grp === o.grp : true)); g.globalCompositeOperation = "lighter"; const q = g.createRadialGradient(...o.src, 100, ...o.src, 3700);
+      g.save(); clipTo((r) => (o.room ? r.grp === o.grp : true)); g.beginPath(); path(o.reach); g.clip(); g.globalCompositeOperation = "lighter"; const q = g.createRadialGradient(...o.src, 100, ...o.src, 3700);
       q.addColorStop(0, `rgba(${col.join()},${0.42 * o.v1 * f})`); q.addColorStop(0.5, `rgba(${col.join()},${0.18 * o.v1 * f})`); q.addColorStop(1, `rgba(${col.join()},0)`); g.fillStyle = q; g.beginPath(); path([o.F(-hw, v0), o.F(hw, v0), o.F(hw + 2200, v1), o.F(-hw - 2200, v1)]); g.fill(); g.restore();
     }
 
