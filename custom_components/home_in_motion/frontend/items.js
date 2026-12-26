@@ -143,28 +143,73 @@ const pendantParts = (o) => {
 /** Position along the width of each lamp of a row. */
 export const lampRow = (o, def) => { const n = clampN(o.n || def); return Array.from({ length: n }, (_, i) => (n > 1 ? (i / (n - 1) - 0.5) * Math.max(0, o.w - 380) : 0)); };
 const clampN = (n) => Math.max(1, Math.min(12, Math.round(n)));
-/** Staircases: the steps from bottom to top, as { q: polygon, t: 0..1 height, out: edge one leaves by, side: edges that carry a stringer }. */
+/** Staircases: the steps from bottom to top, as { q: polygon, t: 0..1 height, out: edge one leaves by, side: edges that carry a stringer, l and r: edges on the left and on the right when going up }. */
 export const STAIRS = { straight: N("Droit", "Straight"), quarter: N("Quart tournant", "Quarter turn"), half: N("Demi-tour", "Half turn"), spiral: N("Colimaçon", "Spiral") };
 export const STAIR_RISE = 1170;
 export const stairSize = (o) => ({ quarter: [2100, 2100], half: [1950, 2300], spiral: [1600, 1600] })[o.shape] || [950, 2800];
 export function stairSteps(o) {
   const [w0, d0] = stairSize(o), W = (o.w || w0) / 2, D = (o.d || d0) / 2, out = [], R = (u0, v0, u1, v1) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
   // `n` steps going up from v1 to v0, or from u0 to u1.
-  const up = (u0, u1, v1, v0, n) => { for (let i = 0; i < n; i++) out.push({ q: R(u0, lerp(v1, v0, (i + 1) / n), u1, lerp(v1, v0, i / n)), out: 0, side: [1, 3] }); };
+  const up = (u0, u1, v1, v0, n) => { for (let i = 0; i < n; i++) out.push({ q: R(u0, lerp(v1, v0, (i + 1) / n), u1, lerp(v1, v0, i / n)), out: 0, side: [1, 3], l: [3], r: [1] }); };
   if (o.shape === "quarter") {
-    const a = Math.min(950, W, D); up(-W, -W + a, D, -D + a, 4); out.push({ q: R(-W, -D, -W + a, -D + a), side: [0, 3] });
-    for (let i = 0; i < 4; i++) out.push({ q: R(lerp(-W + a, W, i / 4), -D, lerp(-W + a, W, (i + 1) / 4), -D + a), out: 1, side: [0, 2] });
+    const a = Math.min(950, W, D); up(-W, -W + a, D, -D + a, 4); out.push({ q: R(-W, -D, -W + a, -D + a), side: [0, 3], l: [3, 0], r: [] });
+    for (let i = 0; i < 4; i++) out.push({ q: R(lerp(-W + a, W, i / 4), -D, lerp(-W + a, W, (i + 1) / 4), -D + a), out: 1, side: [0, 2], l: [0], r: [2] });
   } else if (o.shape === "half") {
-    const a = Math.min(950, D); up(-W, 0, D, -D + a, 4); out.push({ q: R(-W, -D, W, -D + a), side: [0, 1, 3] });
-    for (let i = 0; i < 4; i++) out.push({ q: R(0, lerp(-D + a, D, i / 4), W, lerp(-D + a, D, (i + 1) / 4)), out: 2, side: [1, 3] });
+    const a = Math.min(950, D); up(-W, 0, D, -D + a, 4); out.push({ q: R(-W, -D, W, -D + a), side: [0, 1, 3], l: [3, 0, 1], r: [] });
+    for (let i = 0; i < 4; i++) out.push({ q: R(0, lerp(-D + a, D, i / 4), W, lerp(-D + a, D, (i + 1) / 4)), out: 2, side: [1, 3], l: [1], r: [3] });
   } else if (o.shape === "spiral") {
     const n = 12, at = (i, r) => { const a = 1.57 + (i / n) * 5.4; return [Math.cos(a) * W * r, Math.sin(a) * D * r]; };
-    for (let i = 0; i < n; i++) out.push({ q: [at(i, 0.1), at(i, 1), at(i + 1, 1), at(i + 1, 0.1)], out: 2 });
+    for (let i = 0; i < n; i++) out.push({ q: [at(i, 0.1), at(i, 1), at(i + 1, 1), at(i + 1, 0.1)], out: 2, l: [1], r: [] });
   } else up(-W, W, D, -D, 9);
-  return out.map((p, i) => ({ q: o.flip ? p.q.map(([u, v]) => [-u, v]) : p.q, out: i === out.length - 1 ? p.out : -1, side: p.side || [], t: (i + 1) / out.length }));
+  return out.map((p, i) => ({ q: o.flip ? p.q.map(([u, v]) => [-u, v]) : p.q, out: i === out.length - 1 ? p.out : -1, side: p.side || [], l: o.flip ? p.r : p.l, r: o.flip ? p.l : p.r, t: (i + 1) / out.length }));
 }
 /** Stairs one can see through: a spiral always is, the others when `open` is set. */
 export const openStairs = (o) => o.type === "stairs" && !!o.open && o.shape !== "spiral";
+/** Banisters: which side, seen going up, and what they look like. */
+export const RAIL_SIDES = { left: N("À gauche", "Left"), right: N("À droite", "Right"), both: N("Des deux côtés", "Both sides") };
+export const RAIL_STYLES = { wall: N("Muret", "Low wall"), bars: N("Barreaux", "Bars"), glass: N("Verre", "Glass") };
+const RAIL_H = 520, RAIL_WALL = 100;
+/** Edges of a step that carry a banister, as [edge, 1 when it runs upwards or -1] from bottom to top. */
+export function railEdges(o, step) {
+  if (!RAIL_SIDES[o.rail]) return [];
+  if (o.shape === "spiral") return [[[1, 1]]];
+  // A mirrored staircase runs its edges the other way round.
+  const left = step.l.map((j) => [j, o.flip ? -1 : 1]), right = step.r.map((j) => [j, o.flip ? 1 : -1]);
+  return [o.rail !== "right" && left, o.rail !== "left" && right].filter((e) => e && e.length);
+}
+/** The line `d` inside edge j of a quad. */
+function inset(q, j, d) {
+  const a = q[j], b = q[(j + 1) % 4], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, m = [(q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2];
+  let n = [(a[1] - b[1]) / l, (b[0] - a[0]) / l]; if ((m[0] - a[0]) * n[0] + (m[1] - a[1]) * n[1] < 0) n = [-n[0], -n[1]];
+  return [a, b].map((p) => [p[0] + n[0] * d, p[1] + n[1] * d]);
+}
+/** Steps make room for a low wall, so that the staircase keeps its size. */
+function treads(o) {
+  const steps = stairSteps(o); if ((o.rails || "wall") !== "wall") return steps;
+  return steps.map((s) => { const q = s.q.slice(); for (const run of railEdges(o, s)) for (const [j] of run) { const [a, b] = inset(q, j, RAIL_WALL); q[j] = a; q[(j + 1) % 4] = b; } return { ...s, q }; });
+}
+/** Colour of the banister until one is chosen. */
+export const railColor = (o) => { const k = o.rails || "wall", f = stairLook(o); return o.rgb3 || (k === "glass" ? MATERIALS.glass.c : f.own ? f.frame.c : k === "bars" ? DARK : [226, 221, 212]); };
+function railParts(o) {
+  const steps = stairSteps(o), rise = STAIR_RISE / steps.length, kind = RAIL_STYLES[o.rails] ? o.rails : "wall", c = railColor(o), cap = kind === "glass" ? DARK : c, hangs = openStairs(o) || o.shape === "spiral", out = [];
+  for (const s of steps) for (const run of railEdges(o, s)) {
+    const z = s.t * STAIR_RISE, edges = run.map(([j, way]) => { const pts = (d) => { const e = inset(s.q, j, d); return way > 0 ? e : e.reverse(); }, [a, b] = pts(0); return { pts, l: Math.hypot(b[0] - a[0], b[1] - a[1]) }; }), total = edges.reduce((n, e) => n + e.l, 0) || 1;
+    let from = 0;
+    edges.forEach((e, i) => {
+      const at = (d, x) => { const [a, b] = e.pts(d); return [lerp(a[0], b[0], x / (e.l || 1)), lerp(a[1], b[1], x / (e.l || 1))]; }, top = (x) => z + RAIL_H + rise * ((from + x) / total - 0.5);
+      // A strip along the edge, sloping with the stairs. It starts after the previous one at a corner.
+      const strip = (d0, d1, lo, hi, more) => { const x0 = i ? d1 : 0, x1 = e.l, za = top(x0), zb = top(x1), lows = [lo(za), lo(zb), lo(zb), lo(za)], tops = [hi(za), hi(zb), hi(zb), hi(za)]; if (x1 - x0 > 1) out.push({ q: [at(d0, x0), at(d0, x1), at(d1, x1), at(d1, x0)], lows, tops, z0: Math.min(...lows), z1: Math.max(...tops), ...more }); };
+      if (kind === "wall") strip(0, RAIL_WALL, (h) => (hangs ? Math.max(0, h - RAIL_H - rise - 60) : 0), (h) => h, { c });
+      else {
+        if (kind === "glass") strip(20, 40, () => z, (h) => h - 35, { c, mat: "glass" });
+        else for (let k = 0, n = Math.max(1, Math.round(e.l / 300)); k < n; k++) { const x = ((k + 0.5) / n) * e.l, p = at(32, x); out.push(B(p[0] - 12, p[1] - 12, p[0] + 12, p[1] + 12, z, top(x) - 35, c)); }
+        strip(10, 55, (h) => h - 35, (h) => h, { c: cap });
+      }
+      from += e.l;
+    });
+  }
+  return out;
+}
 /** What stairs are made of: name, colour until one is chosen, `a` how much hides what is behind. */
 export const MATERIALS = {
   plain: { n: N("Uni", "Plain"), c: WOOD }, wood: { n: N("Bois", "Wood"), c: [164, 118, 74] }, metal: { n: N("Métal", "Metal"), c: [98, 104, 114] },
@@ -175,22 +220,21 @@ export function stairLook(o) {
   const own = MATERIALS[o.mat2] || o.rgb2, mat = MATERIALS[o.mat] ? o.mat : "plain", mat2 = MATERIALS[o.mat2] ? o.mat2 : own ? "plain" : mat, c = o.rgb || MATERIALS[mat].c;
   return { step: { mat, c }, frame: { mat: mat2, c: o.rgb2 || (own ? MATERIALS[mat2].c : c) }, own: !!own };
 }
-function stairParts(o) {
+function stairParts(o) { return [...stepParts(o), ...railParts(o)]; }
+function stepParts(o) {
   const { step, frame, own } = stairLook(o), tread = 40;
   if (openStairs(o)) return openStairParts(o, step, own ? frame : { ...frame, c: frame.c.map((x) => Math.round(x * 0.72)) });
-  if (o.shape === "spiral") return [...stairSteps(o).map((p) => ({ q: p.q, z0: p.t * STAIR_RISE - 70, z1: p.t * STAIR_RISE, ...step })), { ...C(0, 0, 60, 0, STAIR_RISE + 60, GREY, { n: 8 }), ...(own ? frame : {}) }];
-  return stairSteps(o).flatMap((p) => { const z = p.t * STAIR_RISE; return own ? [{ q: p.q, z0: 0, z1: z - tread, ...frame }, { q: p.q, z0: z - tread, z1: z, ...step }] : [{ q: p.q, z0: 0, z1: z, ...step }]; });
+  if (o.shape === "spiral") return [...treads(o).map((p) => ({ q: p.q, z0: p.t * STAIR_RISE - 70, z1: p.t * STAIR_RISE, ...step })), { ...C(0, 0, 60, 0, STAIR_RISE + 60, GREY, { n: 8 }), ...(own ? frame : {}) }];
+  return treads(o).flatMap((p) => { const z = p.t * STAIR_RISE; return own ? [{ q: p.q, z0: 0, z1: z - tread, ...frame }, { q: p.q, z0: z - tread, z1: z, ...step }] : [{ q: p.q, z0: 0, z1: z, ...step }]; });
 }
 /** Thin treads on stepped stringers, with nothing in between. */
 function openStairParts(o, step, frame) {
-  const steps = stairSteps(o), rise = STAIR_RISE / steps.length, tread = 40, beam = 45;
+  const steps = treads(o), rise = STAIR_RISE / steps.length, tread = 40, beam = 45;
   return steps.flatMap(({ q, t, side }) => {
-    const z = t * STAIR_RISE - tread, mid = [(q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2];
+    const z = t * STAIR_RISE - tread;
     return [{ q, z0: z, z1: z + tread, ...step }, ...side.map((j) => {
-      const a = q[j], b = q[(j + 1) % 4], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-      let n = [(a[1] - b[1]) / l, (b[0] - a[0]) / l]; if ((mid[0] - a[0]) * n[0] + (mid[1] - a[1]) * n[1] < 0) n = [-n[0], -n[1]];
-      const inn = (p) => [p[0] + n[0] * beam, p[1] + n[1] * beam];
-      return { q: [a, b, inn(b), inn(a)], z0: Math.max(0, z - rise - 50), z1: z, ...frame };
+      const [a, b] = inset(q, j, beam);
+      return { q: [q[j], q[(j + 1) % 4], b, a], z0: Math.max(0, z - rise - 50), z1: z, ...frame };
     })];
   });
 }
