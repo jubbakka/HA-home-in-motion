@@ -1,5 +1,29 @@
 # Notes de version / Release notes
 
+## 0.7.6
+
+- Les objets s'empilent : pose un serveur, un écran ou une plante sur un bureau, ou le sèche-linge sur le lave-linge, et il se place à la bonne hauteur. Si tu déplaces le meuble, ce qui est dessus le suit. Une case permet de garder l'objet au sol.
+- Sport et loisirs : rameur, banc de musculation, station traction et dips, chaise romaine, rack à squat, haltères, tapis de course, vélo, sac de frappe, tapis de sport et batterie.
+- Rangement : étagère industrielle ouverte (tu choisis le niveau où poser chaque objet), cave à vin en cinq modèles, portemanteau et meuble à chaussures.
+- Aussi : PC fixe, double écran et écran ultra-large, barre de son, borne de recharge, pèse-personne connecté qui affiche la dernière pesée pendant deux minutes, et huit modèles de plantes.
+- Une rambarde ou un muret se pose où tu veux, par exemple au bord d'une mezzanine.
+- Canapé d'angle : règle la largeur et la profondeur de chaque partie, ou glisse les points ronds sur le plan. Il existe aussi avec méridienne et en U.
+- Les objets se déplacent librement et ne se collent au mur qu'après une courte pause.
+- La recherche d'objets comprend plus de mots, comme « muscu », « frigo » ou « palmier ».
+- Pas besoin de redémarrer Home Assistant si tu as déjà la 0.7.3 : recharge l'intégration, puis la page.
+
+**English**
+
+- Objects stack: put a server, a screen or a plant on a desk, or the dryer on the washing machine, and it sits at the right height. Move the furniture and what is on it follows. A tick box keeps the object on the floor.
+- Sport and leisure: rowing machine, weight bench, pull-up and dip station, roman chair, squat rack, dumbbells, treadmill, bike, punching bag, exercise mat and drum kit.
+- Storage: open industrial shelving (choose the level each object stands on), wine cellar in five models, coat rack and shoe cabinet.
+- Also: desktop PC, double and ultrawide screens, soundbar, EV charger, connected scale that shows the last weight for two minutes, and eight kinds of plants.
+- A railing or low wall goes wherever you like, along a mezzanine for instance.
+- Corner sofa: set the width and depth of each part, or drag the round dots on the plan. It also comes as a chaise longue and in a U shape.
+- Objects move freely and only stick to a wall after a short pause.
+- The object search understands more words, such as "gym", "wallbox" or "palm".
+- No need to restart Home Assistant if you already have 0.7.3: reload the integration, then the page.
+
 ## 0.7.5
 
 - L'escalier peut avoir une rambarde : touche-le sur le plan, puis choisis le côté (à gauche ou à droite en montant, ou les deux) et le style (muret, barreaux ou verre). Sa couleur se règle aussi.
