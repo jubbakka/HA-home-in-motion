@@ -169,7 +169,7 @@ export class Scene {
       r.elb = el("o lb", this.lay, "button"); r.elb.onclick = () => { if (this.edit) return this.edit.room(r.id); this.focus = this.focus === r.id ? null : r.id; this.update(); };
     }
     f.items = M.items.filter((i) => CATALOG[i.type]).map((it) => {
-      const def = CATALOG[it.type], [sw, sd] = def.size ? def.size(it) : def.s, o = { ...it, w: it.w || sw, d: it.d || sd, rgb: hex(it.color), rgb2: hex(it.color2) }, F = frame(o);
+      const def = CATALOG[it.type], [sw, sd] = def.size ? def.size(it) : def.s, o = { ...it, w: it.w || sw, d: it.d || sd, rgb: hex(it.color), rgb2: hex(it.color2), rgb3: hex(it.color3) }, F = frame(o);
       o.fl = f; o.def = def; o.F = F; o.grp = M.groupOf(o.room); o.foot = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => F((a * o.w) / 2, (b * o.d) / 2));
       if (it.entity || it.asleep || it.power) { o.eic = el("o ic", this.lay, "button"); const ic = el("", o.eic, "ha-icon"); ic.setAttribute("icon", it.icon || def.i); o.eic.onclick = (e) => (this.edit ? e.detail || this.edit.tap(null, o.id) : this._tap(o)); }
       if (def.lamp) f.lamps.push(o);
@@ -635,7 +635,7 @@ export class Scene {
       if (!o.shown || !o.def.parts) continue;
       const shake = o.def.shake && o.v1 > 0 && !heat && !this.still ? o.def.shake * (o.ph === "spin" ? 24 : 8) * o.v1 : 0; o.jx = shake * Math.sin(T * 47); o.jy = shake * Math.cos(T * 39);
       const parts = o.def.parts({ ...o, on: o.v1, level: o.lvl }), z1 = parts.reduce((a, p) => Math.max(a, p.z1), 0), z0 = parts.reduce((a, p) => Math.min(a, p.z0), 9999), T0 = (q) => o.F(q[0] + o.jx, q[1] + o.jy);
-      const list = parts.map((p) => ({ p: p.q.map(T0), top: p.top && p.top.map(T0), z0: p.z0, z1: p.z1, c: p.c, mat: p.mat, round: p.round }));
+      const list = parts.map((p) => ({ p: p.q.map(T0), top: p.top && p.top.map(T0), z0: p.z0, z1: p.z1, c: p.c, mat: p.mat, lows: p.lows, tops: p.tops, round: p.round }));
       // Things can stand under open stairs: each piece finds its own place in the drawing order.
       if (openStairs(o)) for (const p of list) units.push({ p: p.p, z0: p.z0, z1: p.z1, item: o, list: [p] });
       else units.push({ p: o.foot, z0, z1, item: o, list });
@@ -663,12 +663,12 @@ export class Scene {
     };
     const solid = (p, v, out = 0) => {
       const see = MATERIALS[p.mat]?.a; if (see) { g.save(); g.globalAlpha *= see; }
-      const top = p.top || p.p, n = p.p.length, b0 = p.p.map((q) => P(q[0], q[1], p.z0)), b1 = top.map((q) => P(q[0], q[1], p.z1)); let A = 0;
+      const top = p.top || p.p, n = p.p.length, b0 = p.p.map((q, i) => P(q[0], q[1], p.lows ? p.lows[i] : p.z0)), b1 = top.map((q, i) => P(q[0], q[1], p.tops ? p.tops[i] : p.z1)); let A = 0;
       for (let i = 0; i < n; i++) A += p.p[i][0] * p.p[(i + 1) % n][1] - p.p[(i + 1) % n][0] * p.p[i][1];
       for (let i = 0; i < n; i++) { if (out && p.join && ((i === 1 && p.join[0]) || (i === 3 && p.join[1]))) continue; const a = p.p[i], e = p.p[(i + 1) % n]; let nx = e[1] - a[1], ny = a[0] - e[0]; if (A < 0) { nx = -nx; ny = -ny; } const l = Math.hypot(nx, ny) || 1, d = (nx * view[0] + ny * view[1]) / l; if (d <= 0) continue; const side = Math.abs((nx * right[0] + ny * right[1]) / l); const sunny = out ? out * bright * slant * 0.34 * Math.max(0, -(nx * sd[0] + ny * sd[1]) / l) : 0; face([b0[i], b0[(i + 1) % n], b1[(i + 1) % n], b1[i]], rgb(p.c, sunny + v * (nx * right[0] > 0 ? 0.82 - 0.2 * side : 0.82 - 0.1 * side))); }
       face(b1, rgb(p.c, v * 1.02));
       if (see) g.restore();
-      if (p.mat && p.mat !== "plain" && n === 4) texture(top, p.z1, p.mat, Math.min(1, v));
+      if (p.mat && p.mat !== "plain" && n === 4 && !p.tops) texture(top, p.z1, p.mat, Math.min(1, v));
     };
     for (const u of list) {
       if (u.item) {

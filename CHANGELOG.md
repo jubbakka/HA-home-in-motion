@@ -1,5 +1,15 @@
 # Notes de version / Release notes
 
+## 0.7.5
+
+- L'escalier peut avoir une rambarde : touche-le sur le plan, puis choisis le côté (à gauche ou à droite en montant, ou les deux) et le style (muret, barreaux ou verre). Sa couleur se règle aussi.
+- Pas besoin de redémarrer Home Assistant si tu as déjà la 0.7.3 : recharge l'intégration, puis la page.
+
+**English**
+
+- Stairs can have a banister: tap them on the plan, then choose the side (left or right going up, or both) and the style (low wall, bars or glass). You can set its colour too.
+- No need to restart Home Assistant if you already have 0.7.3: reload the integration, then the page.
+
 ## 0.7.4
 
 - L'escalier peut être creux : touche-le sur le plan et coche « Escalier creux, on voit à travers ». Il ne reste que les marches et leurs supports, et on voit ce qui se trouve dessous.
