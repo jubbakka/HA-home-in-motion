@@ -1,5 +1,31 @@
 # Notes de version / Release notes
 
+## 0.7.12
+
+- Nouvelle catégorie « Musique » dans la liste des objets, avec beaucoup d'instruments :
+  - guitare acoustique, guitare électrique et basse ;
+  - piano droit (avec ses touches noires), piano à queue et synthé, sur son pied ou posé sur un meuble ;
+  - violon, violoncelle, contrebasse et harpe ;
+  - saxophone, trompette et clarinette ;
+  - djembé, congas, cajón et marimba, en plus de la batterie.
+- Et le matériel qui va avec : ampli guitare, micro sur pied, pupitre, platine vinyle et platines DJ.
+- Le synthé, l'ampli et les platines peuvent suivre une prise ou un lecteur : ils s'allument et des notes s'envolent quand ça joue.
+- Le piano et la batterie que tu as déjà posés restent à leur place, ils sont juste rangés dans « Musique ».
+- Pas besoin de redémarrer Home Assistant si tu as déjà la 0.7.3 : recharge l'intégration, puis la page.
+
+**English**
+
+- New "Music" category in the object list, with many instruments:
+  - acoustic guitar, electric guitar and bass;
+  - upright piano (now with its black keys), grand piano and synth, on its stand or on furniture;
+  - violin, cello, double bass and harp;
+  - saxophone, trumpet and clarinet;
+  - djembe, congas, cajon and marimba, on top of the drum kit.
+- And the gear that goes with them: guitar amp, microphone stand, music stand, record player and DJ decks.
+- The synth, the amp and the decks can follow a plug or a player: they light up and notes fly off while they play.
+- The piano and drum kit you already placed stay where they are, they are just listed under "Music".
+- No need to restart Home Assistant if you already have 0.7.3: reload the integration, then the page.
+
 ## 0.7.11
 
 - La lumière ne traverse plus les murs. Le soleil qui entre par une fenêtre s'arrête à la première cloison, même entre deux pièces reliées par un passage. Même chose pour les lampes, le sapin et la télé : leur lumière passe par l'ouverture, pas à travers le mur.
