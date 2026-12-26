@@ -1,5 +1,15 @@
 # Notes de version / Release notes
 
+## 0.7.8
+
+- Tu peux masquer les poutres d'une pièce au plafond cathédrale : touche la pièce sur le plan, puis décoche « Poutres apparentes ». Les murs hauts restent.
+- Pas besoin de redémarrer Home Assistant si tu as déjà la 0.7.3 : recharge l'intégration, puis la page.
+
+**English**
+
+- You can hide the beams of a room with a cathedral ceiling: tap the room on the plan, then untick "Exposed beams". The high walls stay.
+- No need to restart Home Assistant if you already have 0.7.3: reload the integration, then the page.
+
 ## 0.7.7
 
 - Un meuble placé un peu dans un mur, comme un canapé d'angle, n'est plus coupé en deux dans la vue 3D. Le mur reste entier lui aussi.
