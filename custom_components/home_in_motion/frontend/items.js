@@ -1,48 +1,10 @@
 // Catalogue: every object, its 3D shape and what it does when it is active.
 // Shapes use a local frame: u across the width, v towards the front, z up.
 
-const WOOD = [150, 108, 70], WOOD_L = [205, 190, 168], CLOTH = [196, 186, 170], WHITE = [232, 232, 230];
-const DARK = [52, 56, 66], METAL = [176, 182, 190], GREEN = [44, 112, 66], GREY = [140, 144, 152], POT = [168, 104, 76];
+import { WOOD, WOOD_L, CLOTH, WHITE, DARK, METAL, GREEN, GREY, POT, B, C, legs, clampU, TAU, lerp, rgba, blob, steam, ring, waves, shape, screen, notes, N, E } from "./kit.js";
+import { MORE } from "./more.js";
+import { SOFAS, sofaSize, sofaParts, sofaBlocks, sofaGrips } from "./sofa.js";
 
-const B = (u0, v0, u1, v1, z0, z1, c) => ({ q: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]], z0, z1, c });
-const C = (u, v, r, z0, z1, c, o = {}) => {
-  const n = o.n || 14, ring = (R) => Array.from({ length: n }, (_, i) => [u + Math.cos((i / n) * 6.2832) * R, v + Math.sin((i / n) * 6.2832) * R]);
-  return { q: ring(r), top: o.r2 == null ? null : ring(Math.max(1, o.r2)), z0, z1, c, round: 1 };
-};
-const legs = (w, d, z, c, t = 45) => [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => B(a * (w / 2 - t) - (a > 0 ? 0 : t), b * (d / 2 - t) - (b > 0 ? 0 : t), a * (w / 2 - t) + (a > 0 ? t : 0), b * (d / 2 - t) + (b > 0 ? t : 0), 0, z, c));
-
-const clampU = (v) => Math.max(0, Math.min(1, v)), TAU = Math.PI * 2, lerp = (a, b, t) => a + (b - a) * t;
-const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-
-// ---------------------------------------------------------------- effects
-function blob(x, ctx, u, v, z, r, color, a) {
-  const p = ctx.pt(u, v, z), R = Math.max(1, r * ctx.k), q = x.createRadialGradient(p[0], p[1], 0, p[0], p[1], R);
-  q.addColorStop(0, rgba(color, a)); q.addColorStop(1, rgba(color, 0));
-  x.fillStyle = q; x.beginPath(); x.arc(p[0], p[1], R, 0, TAU); x.fill();
-}
-function steam(x, ctx, z, color = [235, 244, 255], u = 0, v = 0, n = 7, up = 900) {
-  for (let i = 0; i < n; i++) {
-    const f = (ctx.t * 0.28 + i / n) % 1;
-    blob(x, ctx, u + Math.sin(f * 5 + i * 2) * 110 * f, v, z + f * up, 90 + f * 230, color, 0.5 * ctx.on * Math.sin(f * Math.PI));
-  }
-}
-function ring(x, ctx, r, z, color, a, w = 40) {
-  x.beginPath();
-  for (let i = 0; i <= 36; i++) { const p = ctx.pt(Math.cos((i / 36) * TAU) * r, Math.sin((i / 36) * TAU) * r, z); i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]); }
-  x.strokeStyle = rgba(color, a); x.lineWidth = Math.max(1.2, w * ctx.k); x.stroke();
-}
-function waves(x, ctx, z, color, max = 900, n = 3, speed = 0.45) {
-  for (let i = 0; i < n; i++) { const f = (ctx.t * speed + i / n) % 1; ring(x, ctx, 90 + f * max, z, color, 0.75 * (1 - f) * ctx.on, 34); }
-}
-function shape(x, pts) { x.beginPath(); pts.forEach((p, i) => (i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]))); x.closePath(); }
-function screen(x, ctx, u0, u1, v, z0, z1, hue = 222) {
-  if (!ctx.faces([0, 1])) return;
-  const t = ctx.t, q = [ctx.pt(u0, v, z0), ctx.pt(u1, v, z0), ctx.pt(u1, v, z1), ctx.pt(u0, v, z1)];
-  const h = (p) => `hsla(${hue + 20 * Math.sin(t * 0.43 + p) + 14 * Math.sin(t * 1.07 + p)},85%,${64 + 7 * Math.sin(t * 1.9 + p)}%,${ctx.on})`;
-  const gr = x.createLinearGradient(...q[0], ...q[2]);
-  gr.addColorStop(0, h(0)); gr.addColorStop(0.5, h(2.2)); gr.addColorStop(1, h(4.1));
-  shape(x, q); x.fillStyle = gr; x.shadowColor = h(0); x.shadowBlur = 22 * ctx.on; x.fill(); x.shadowBlur = 0;
-}
 /** Round porthole with laundry, on the top (always visible) and the front. */
 function drum(x, ctx, h, w, tint) {
   const spin = ctx.phase === "spin", an = ctx.on * ctx.t * (spin ? 13 : 2.3), col = ctx.phase === "dry" ? [255, 150, 70] : tint || [80, 165, 255], v = ctx.v;
@@ -109,8 +71,6 @@ const doorLines = (h) => (x, ctx) => {
   for (let i = 0; i < n; i++) { const u = -o.w / 2 + (i + 0.5) * s, a = ctx.pt(u, o.d / 2 + 2, h * 0.4), b = ctx.pt(u, o.d / 2 + 2, h * 0.6); x.beginPath(); x.moveTo(...a); x.lineTo(...b); x.stroke(); }
 };
 
-const N = (fr, en) => ({ fr, en });
-const E = (k, dom, dc) => ({ k, dom, dc });
 /** Pendant fixtures: `rep` fixtures of `n` lamps, hung in a line under a bar or in a circle under a round plate. */
 export const PENDANT = { layouts: { line: N("En long", "In a line"), round: N("En rond", "In a circle") }, shades: { cone: N("Cône", "Cone"), globe: N("Globe", "Globe"), dome: N("Dôme", "Dome"), tube: N("Tube", "Tube") } };
 export function pendantSize(o) {
@@ -242,6 +202,7 @@ const LIGHTS = ["light", "switch", "input_boolean"];
 
 /**
  * g: group, i: icon, s: default size [w, d], dom: domains of the main entity,
+ * styles: variants kept in `style`, size(o): size of a variant, pieces: drawn piece by piece, so that things can stand inside,
  * x: optional extra entities, parts(o): shape, fx(canvas, ctx): animation,
  * lamp: it lights the room, always: moves even without an entity.
  */
@@ -293,8 +254,7 @@ export const CATALOG = {
       blob(x, c, ...lens, 130, [215, 230, 255], 0.95 * c.on);
     },
     picture: (x, c) => { const s = c.item.shot; if (c.on > 0.02) screen(x, { ...c, faces: () => true, on: c.on * (c.faces([0, -1]) ? 0.94 : 0.3) }, -s.w / 2, s.w / 2, s.d, s.z, s.z + s.w * 0.5625); } },
-  monitor: { g: "media", i: "mdi:monitor", s: [620, 180], n: N("Écran d'ordinateur", "Monitor"), dom: ["switch", "binary_sensor", "media_player", "device_tracker"], x: [E("power", ["sensor"], "power")], parts: (o) => [B(-90, -60, 90, 60, 730, 760, DARK), B(-o.w / 2, -20, o.w / 2, 20, 800, 800 + o.w * 0.6, DARK)], fx: (x, c) => { if (c.on > 0.02) screen(x, c, -c.item.w / 2 + 15, c.item.w / 2 - 15, 23, 820, 780 + c.item.w * 0.6, 200); } },
-  speaker: { g: "media", i: "mdi:speaker", s: [200, 200], n: N("Enceinte", "Speaker"), dom: ["media_player"], parts: (o) => [C(0, 0, o.w / 2, 0, o.h || 420, DARK)], fx: (x, c) => { if (c.on > 0.02) { waves(x, c, (c.item.h || 420) + 60, [140, 180, 255], 520, 3, 0.7); for (let i = 0; i < 3; i++) { const f = (c.t * 0.35 + i / 3) % 1, p = c.pt(Math.sin(f * 6 + i * 2) * 160, 0, (c.item.h || 420) + 120 + f * 700); x.globalAlpha = c.on * Math.sin(f * Math.PI); x.fillStyle = "#dfe8ff"; x.font = `${Math.max(9, 190 * c.k)}px sans-serif`; x.fillText(i % 2 ? "♪" : "♫", p[0], p[1]); } x.globalAlpha = 1; } } },
+  speaker: { g: "media", i: "mdi:speaker", s: [200, 200], n: N("Enceinte", "Speaker"), dom: ["media_player"], parts: (o) => [C(0, 0, o.w / 2, 0, o.h || 420, DARK)], fx: (x, c) => { if (c.on > 0.02) { waves(x, c, (c.item.h || 420) + 60, [140, 180, 255], 520, 3, 0.7); notes(x, c, (c.item.h || 420) + 60); } } },
   console: { g: "media", i: "mdi:gamepad-variant", s: [380, 260], n: N("Console de jeu", "Game console"), dom: ["media_player", "switch", "binary_sensor"], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 420, 490, DARK)], fx: (x, c) => blob(x, c, 0, c.item.d / 2, 455, 180, [90, 140, 255], 0.9 * c.on * (0.8 + 0.2 * Math.sin(c.t * 2))) },
   server: { g: "media", i: "mdi:server", s: [600, 600], n: N("Serveur, box", "Server, router"), dom: ["binary_sensor", "switch", "device_tracker", "sensor"], onDefault: 1, parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 0, o.h || 700, DARK)], fx: (x, c) => { if (!c.faces([0, 1])) return; for (let i = 0; i < 8; i++) { const p = c.pt(((i % 4) / 3 - 0.5) * c.item.w * 0.6, c.item.d / 2 + 3, (c.item.h || 700) * (i < 4 ? 0.72 : 0.5)); x.fillStyle = Math.sin(c.t * (3 + i) + i * 9) > -0.2 ? `rgba(110,255,150,${c.on})` : "rgba(60,80,70,.9)"; x.beginPath(); x.arc(p[0], p[1], Math.max(1, 20 * c.k), 0, TAU); x.fill(); } } },
 
@@ -370,7 +330,7 @@ export const CATALOG = {
 
   // Living room and bedroom
   sofa: { g: "furniture", i: "mdi:sofa", s: [2100, 950], n: N("Canapé", "Sofa"), dom: [], parts: (o) => seat(o) },
-  sofa_corner: { g: "furniture", i: "mdi:sofa", s: [2700, 2000], n: N("Canapé d'angle", "Corner sofa"), dom: [], parts: (o) => { const { w, d } = o, c = o.rgb || CLOTH, l = c.map((n) => n * 1.05), s = o.flip ? -1 : 1, X = (a, b, ...r) => (s > 0 ? B(a, ...r.slice(0, 1), b, ...r.slice(1)) : B(-b, ...r.slice(0, 1), -a, ...r.slice(1))); return [X(-w / 2, w / 2, -d / 2, -d / 2 + 210, 0, 760, c), X(-w / 2, -w / 2 + 210, -d / 2 + 210, d / 2, 0, 760, c), X(-w / 2 + 210, w / 2, -d / 2 + 210, -d / 2 + 960, 0, 420, l), X(-w / 2 + 210, -w / 2 + 960, -d / 2 + 960, d / 2, 0, 420, l)]; } },
+  sofa_corner: { g: "furniture", i: "mdi:sofa", s: [2700, 2000], styles: SOFAS, size: sofaSize, pieces: 1, blocks: sofaBlocks, grips: sofaGrips, n: N("Canapé d'angle", "Corner sofa"), dom: [], parts: sofaParts },
   armchair: { g: "furniture", i: "mdi:sofa-single", s: [850, 850], n: N("Fauteuil", "Armchair"), dom: [], parts: (o) => seat(o) },
   bed: { g: "furniture", i: "mdi:bed-king", s: [1600, 2050], n: N("Lit double", "Double bed"), dom: ["binary_sensor"], parts: bed, fx: (x, c) => { if (c.on > 0.02) for (let i = 0; i < 3; i++) { const f = (c.t * 0.25 + i / 3) % 1, p = c.pt(150 + f * 260, -c.item.d / 4, 620 + f * 700); x.globalAlpha = c.on * Math.sin(f * Math.PI); x.fillStyle = "#e6edff"; x.font = `700 ${Math.max(8, (140 + f * 140) * c.k)}px sans-serif`; x.fillText("z", p[0], p[1]); x.globalAlpha = 1; } } },
   bed_single: { g: "furniture", i: "mdi:bed-single", s: [950, 2050], n: N("Lit simple", "Single bed"), dom: ["binary_sensor"], parts: bed },
@@ -387,7 +347,6 @@ export const CATALOG = {
   shelf: { g: "furniture", i: "mdi:bookshelf", s: [900, 320], n: N("Bibliothèque", "Bookcase"), dom: [], parts: (o) => box(1050, WOOD_L)(o), fx: (x, c) => { if (!c.faces([0, 1])) return; const { w, d } = c.item, col = ["#a34a4a", "#4a6fa3", "#d1a33c", "#4f8a5b", "#7a5a94", "#c9c3b6"]; for (let r = 0; r < 3; r++) for (let i = 0; i < 9; i++) { const u = -w / 2 + 50 + (i * (w - 100)) / 9, z = 70 + r * 330, h = 190 + ((i * 41 + r * 23) % 70); shape(x, [c.pt(u, d / 2 + 2, z), c.pt(u + (w - 100) / 11, d / 2 + 2, z), c.pt(u + (w - 100) / 11, d / 2 + 2, z + h), c.pt(u, d / 2 + 2, z + h)]); x.fillStyle = col[(i * 5 + r) % 6]; x.fill(); } } },
   nightstand: { g: "furniture", i: "mdi:dresser-outline", s: [450, 400], n: N("Table de nuit", "Nightstand"), dom: [], parts: box(500, WOOD) },
   rug: { g: "furniture", i: "mdi:rug", s: [2000, 1400], n: N("Tapis", "Rug"), dom: [], flat: 1, floor: (x, c) => { const { w, d } = c.item, q = c.item.rgb || [222, 212, 196]; x.fillStyle = rgba(q, 0.8); x.fillRect(-w / 2, -d / 2, w, d); x.strokeStyle = "rgba(90,70,50,.25)"; x.lineWidth = 22; x.strokeRect(-w / 2 + 70, -d / 2 + 70, w - 140, d - 140); } },
-  plant: { g: "furniture", i: "mdi:flower", s: [450, 450], n: N("Plante", "Plant"), dom: ["plant", "sensor", "binary_sensor"], parts: (o) => { const r = o.w / 2; return [C(0, 0, r * 0.55, 0, 280, POT, { r2: r * 0.7 }), C(0, 0, r * 0.45, 280, 520, GREEN, { r2: r, n: 9 }), C(0, 0, r, 520, 860, GREEN.map((n) => n * 1.12), { r2: r * 0.35, n: 9 })]; } },
   mirror: { g: "furniture", i: "mdi:mirror", s: [700, 60], n: N("Miroir", "Mirror"), dom: [], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 60, 1300, [170, 196, 214])] },
   piano: { g: "furniture", i: "mdi:piano", s: [1450, 600], n: N("Piano", "Piano"), dom: [], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, 0, 0, 1050, DARK), B(-o.w / 2, 0, o.w / 2, o.d / 2, 600, 700, WHITE)] },
   stairs: { g: "furniture", i: "mdi:stairs", s: [950, 2800], n: N("Escalier", "Stairs"), dom: [], size: stairSize, parts: stairParts },
@@ -400,9 +359,19 @@ export const CATALOG = {
   washbasin: { g: "bath", i: "mdi:faucet", s: [700, 470], n: N("Lavabo", "Washbasin"), dom: [], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 0, 820, o.rgb || WHITE)], fx: (x, c) => { shape(x, Array.from({ length: 20 }, (_, i) => c.pt(Math.cos((i / 20) * TAU) * c.item.w * 0.3, Math.sin((i / 20) * TAU) * c.item.d * 0.32, 823))); x.fillStyle = "rgba(170,182,196,.95)"; x.fill(); } },
 };
 
+Object.assign(CATALOG, MORE);
+// sup: things can stand on it. put: it climbs by itself on what is under it. alt: its height `h` is where it hangs. fixed: never on top of something.
+for (const k of ["table", "table_round", "coffee_table", "desk", "counter", "island", "sideboard", "nightstand", "dresser", "cabinet", "shelf", "piano", "washer", "dryer", "dishwasher", "oven", "fridge", "server", "fireplace", "washbasin", "thing", "battery"]) CATALOG[k].sup = 1;
+for (const k of ["server", "speaker", "console", "table_lamp", "candle", "coffee", "printer3d", "dryer", "humidifier", "purifier", "fan", "aquarium", "fountain", "feeder"]) CATALOG[k].put = 1;
+for (const k of ["printer3d", "tv", "led_strip"]) CATALOG[k].alt = 1;
+for (const k of ["stairs", "pillar", "projector", "camera", "wall_light", "ac", "car", "vacuum", "mower", "plug", "pendant", "chair", "office_chair"]) CATALOG[k].fixed = 1;
+/** Other words people type to find an object. */
+const WORDS = { sofa: "canape divan", sofa_corner: "canape angle meridienne panoramique divan", monitor: "pc ordinateur moniteur computer screen", pc: "ordinateur tour gamer unite centrale computer tower", server: "nas routeur reseau rack network", soundbar: "enceinte tv son audio", speaker: "son audio musique hifi sonos", tv: "ecran television", rower: "sport cardio aviron ergometre muscu gym", bench: "sport muscu gym developpe couche halteres barre", pull_tower: "sport muscu gym pull up tractions chaise romaine", roman_chair: "sport muscu gym abdos lombaires dips", squat_rack: "sport muscu gym cage barre", dumbbells: "sport muscu gym poids weights", treadmill: "sport cardio course running", bike: "sport cardio velo spinning", punching_bag: "sport boxe boxing", yoga_mat: "sport yoga gym", drums: "instrument musique tambour cymbale", piano: "instrument musique clavier", battery: "batterie solaire powerwall", rack: "etagere bibliotheque metal bois industriel shelf", shelf: "etagere livres", wine: "vin cave bouteille frigo casier wine fridge cooler", coat_rack: "porte manteau manteaux penderie entree patere vestiaire", shoe_cabinet: "chaussure chaussures baskets entree meuble shoes", plant: "palmier cactus fleur monstera olivier arbre succulente verdure", scale: "balance poids withings pese personne weight", ev_charger: "ve voiture electrique wallbox charge recharge borne", car: "ve electrique tesla", railing: "rambarde garde corps balustrade muret barriere mezzanine balcon tremie", stairs: "marches", dryer: "seche linge laverie", washer: "lave linge machine a laver laverie", fridge: "frigo refrigerateur congelateur", cabinet: "placard penderie", sideboard: "meuble tele buffet", vacuum: "aspirateur roomba roborock", oven: "cuisiniere plaque induction", rug: "moquette" };
+for (const k in WORDS) CATALOG[k].k = WORDS[k];
+
 export const GROUPS = {
   light: N("Lumières", "Lights"), media: N("Écrans et son", "Screens and sound"), home: N("Électroménager", "Appliances"),
-  climate: N("Air et chauffage", "Air and heating"), machine: N("Robots et machines", "Robots and machines"), pet: N("Animaux", "Pets"),
+  climate: N("Air et chauffage", "Air and heating"), machine: N("Robots et machines", "Robots and machines"), pet: N("Animaux", "Pets"), sport: N("Sport et loisirs", "Sport and leisure"),
   sensor: N("Capteurs", "Sensors"), kitchen: N("Cuisine", "Kitchen"), furniture: N("Meubles", "Furniture"), bath: N("Salle de bain", "Bathroom"),
 };
 
@@ -426,10 +395,12 @@ export function isActive(item, S) {
   if (item.on_states) return item.on_states.split(",").map((s) => s.trim().toLowerCase()).includes(v);
   // Printers report dozens of steps: anything that is not a rest state is printing.
   if (item.type === "printer3d" && d === "sensor") return !/^(offline|idle|off|finish|finished|failed|cancelled|standby|ready|operational|complete|completed|none|init)$/.test(v);
+  // A scale only sends a number: it lights up for two minutes after someone steps on it.
+  if (def.fresh) return !isNaN(parseFloat(v)) && Date.now() - new Date(st.last_changed) < 120000;
   // Feeders only count meals: play the animation for a minute after a change.
   if (item.type === "feeder" && (d === "event" || /^\d+(\.\d+)?$/.test(v))) return v !== "0" && Date.now() - new Date(st.last_changed) < 60000;
   if (d === "climate") { const a = st.attributes.hvac_action; return a ? !["off", "idle"].includes(a) : v !== "off"; }
-  if (d === "media_player") return item.type === "speaker" ? v === "playing" : !["off", "standby"].includes(v);
+  if (d === "media_player") return ["speaker", "soundbar"].includes(item.type) ? v === "playing" : !["off", "standby"].includes(v);
   if (d === "vacuum") return ["cleaning", "returning"].includes(v);
   if (d === "camera") return ["recording", "streaming"].includes(v);
   if (["scene", "script", "button", "event"].includes(d)) return v === "on";
@@ -468,12 +439,14 @@ export function guessType(id, st) {
   if (d === "lawn_mower") return "mower";
   if (d === "camera") return has(/map|carte|cover|thumbnail/) ? null : "camera";
   if (d === "humidifier") return "humidifier";
-  if (d === "climate") return has(/clim|air.?con|\bac\b|split/) ? "ac" : "radiator";
+  if (d === "climate") return has(/cave.{0,3}vin|wine/) ? "wine" : has(/clim|air.?con|\bac\b|split/) ? "ac" : "radiator";
   if (d === "water_heater") return "water_heater";
   if (d === "fan") return has(/purif/) ? "purifier" : has(/plafond|ceiling/) ? "ceiling_fan" : "fan";
   if (d === "switch") return has(/sapin|christmas|noel|noël/) ? "tree" : has(/caf[eé]|coffee/) ? "coffee" : dc === "outlet" ? "plug" : null;
   if (d === "binary_sensor") return dc === "motion" || dc === "occupancy" || dc === "presence" ? "motion" : dc === "smoke" ? "smoke" : dc === "moisture" ? "leak" : null;
   if (d === "sensor") {
+    if (dc === "weight" && has(/scale|balance|p[eè]se|withings|body|poids|weight/)) return "scale";
+    if (has(/wallbox|\bevse|ev.?charger|borne/) && (st?.attributes?.options || []).length) return "ev_charger";
     if (has(/(washer|lave.?linge|washing|laundry)/) && (st?.attributes?.options || []).some((o) => /in_use|run|wash/.test(o))) return "washer";
     if (has(/(dishwasher|lave.?vaisselle)/) && (st?.attributes?.options || []).length) return "dishwasher";
     if (has(/print_status|print_state|gcode_state|current_stage|etape_actuelle/)) return "printer3d";

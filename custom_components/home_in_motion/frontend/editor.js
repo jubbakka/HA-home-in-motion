@@ -1,6 +1,8 @@
 // Plan editor: rooms, openings and objects on a zoomable drawing board.
 import { compile, pictureOf, wallLines, nearestWall, project, frame, dist, clamp, uid, bounds, inside, area, centroid } from "./geometry.js";
 import { roofOf, TILES } from "./roof.js";
+import { supports, carried, follow, canStand, tiersOf } from "./stack.js";
+import { sofaDims } from "./sofa.js";
 import { STAIRS, stairSteps, stairLook, MATERIALS, RAIL_SIDES, RAIL_STYLES, railEdges, railColor, PENDANT, pendantLamps, CATALOG, GROUPS, guessType } from "./items.js";
 import { Scene } from "./engine.js";
 import { tr, nm } from "./i18n.js";
@@ -35,6 +37,7 @@ const CSS = `
 .ed .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .ed .bt{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;box-sizing:border-box;min-height:42px;border-radius:12px;padding:8px 14px;margin:0 0 8px;background:var(--secondary-background-color,#eee);font-weight:500}
 .ed .bt.p{background:var(--primary-color,#03a9f4);color:var(--text-primary-color,#fff)}.ed .bt.d{background:none;color:var(--error-color,#db4437)}
+.ed .sr{position:sticky;top:-16px;z-index:2;background:var(--card-background-color,#fff);padding:10px 0 8px;margin:-6px 0 0}
 .ed .gr{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.ed .gr button{display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 4px;border-radius:12px;background:var(--secondary-background-color,#f0f0f0);font-size:11.5px;line-height:1.2;text-align:center;min-height:68px;overflow-wrap:anywhere;hyphens:auto}
 .ed .mu{color:var(--secondary-text-color,#666);font-size:13px;margin:0 0 12px}
 .ed .md{position:absolute;inset:0;background:rgba(10,14,24,.5);display:grid;place-items:center;z-index:5;padding:16px;box-sizing:border-box}
@@ -72,14 +75,14 @@ export class Editor {
     else {
       if (!["select", "object", "settings", "roof"].includes(this.tool)) this.setTool("select");
       this.box3 = mk("div", "v3", this.bd); const s = (this.scene = new Scene(this.box3)); s.el.classList.add("edt"); if (cam) Object.assign(s, cam);
-      let base; const show = () => { if (!this._rf) this._rf = requestAnimationFrame(() => { this._rf = 0; this.render(); }); };
+      let base, was, rides; const show = () => { if (!this._rf) this._rf = requestAnimationFrame(() => { this._rf = 0; this.render(); }); };
       s.onLevel = (i) => this.goLevel(i);
       s.edit = {
         tap: (p, id) => { if (this.tool === "roof") return; if (this.tool === "place" && this.ghost) { if (p) this._tap(p); return; } const n = id ? { kind: "item", id } : null; if (this.tool !== "select") this.setTool("select"); this.sel = n; this.render(); this.inspect(true); },
         room: (id) => { if (this.tool === "roof") return; if (this.tool !== "select") this.setTool("select"); this.sel = { kind: "room", id }; this.render(); this.inspect(true); },
-        grab: () => { this.mark(); const i = this.get(this.sel); base = [i.x, i.y]; if (this.sm) this.inspect(false); },
-        move: (dx, dy) => { const i = this.get(this.sel); if (!i) return; i.x = Math.round((base[0] + dx) / 10) * 10; i.y = Math.round((base[1] + dy) / 10) * 10; this._stick(i, false); show(); },
-        drop: () => this.commit(),
+        grab: () => { this.mark(); const i = this.get(this.sel); base = [i.x, i.y]; was = JSON.parse(JSON.stringify(this.level.items)); rides = carried(was, i.id); if (this.sm) this.inspect(false); },
+        move: (dx, dy) => { const i = this.get(this.sel); if (!i) return; i.x = Math.round((base[0] + dx) / 10) * 10; i.y = Math.round((base[1] + dy) / 10) * 10; const go = () => { this._bring(was, i, rides); show(); }; this._hover(i, [base[0] + dx, base[1] + dy], false, go); go(); },
+        drop: () => { this._rest(); this.commit(); },
       };
       s.levelIx = this.levelIx; this.render(); s.setHass(this.hass);
     }
@@ -182,14 +185,15 @@ export class Editor {
       for (const i of this.plan.levels[this.levelIx - 1]?.items || []) if (i.type === "stairs" && i.up !== false) { const F = frame(i), st = stairSteps(i); o.push(st.map((q) => `<polygon points="${P(q.q.map((a) => F(a[0], a[1])))}" fill="${acc}" fill-opacity=".14" stroke="${acc}" stroke-opacity=".7" stroke-width="${1.2 * px}"/>`).join("")); }
     }
     for (const q of cut.openings) o.push(this._openingSvg(q, px, sel && sel.id === q.id, acc));
-    for (const i of L.items) o.push(this._itemSvg(i, px, sel === i, acc, ink, 0, cut));
+    const under = supports(L.items), deep = (i) => { let n = 0; for (let s = under.get(i.id); s && n < 20; s = under.get(s.id)) n++; return n; };
+    for (const i of [...L.items].sort((a, b) => deep(a) - deep(b))) o.push(this._itemSvg(i, px, sel === i, acc, ink, 0, cut));
     for (const r of L.rooms) { const c = r.label || centroid(r.poly), sz = clamp(13 * px, 90, 420); o.push(`<text x="${c[0]}" y="${c[1]}" font-size="${sz}" text-anchor="middle" fill="#20242e" stroke="#fff" stroke-width="${sz * 0.22}" stroke-opacity=".75" paint-order="stroke" font-weight="600">${esc(r.name)}<tspan x="${c[0]}" dy="${sz * 1.15}" font-weight="400" font-size="${sz * 0.82}">${(Math.abs(area(r.poly)) / 1e6).toFixed(1).replace(".", ",")} m²</tspan></text>`); }
     if (this.ghost) o.push(`<g opacity=".65">${this._itemSvg(this.ghost, px, true, acc, ink, 1, cut)}</g>`);
     if (sel && this.sel.kind === "room") {
       { const n = sel.poly.length; sel.poly.forEach((a, i) => { const b = sel.poly[(i + 1) % n], l = dist(a, b), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; let an = (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI; if (an > 90 || an <= -90) an += 180; if (l * s > 46) o.push(`<text x="${m[0]}" y="${m[1]}" transform="rotate(${an} ${m.join()}) translate(0 ${-13 * px})" font-size="${12 * px}" text-anchor="middle" fill="${acc}" stroke="#fff" stroke-width="${3 * px}" paint-order="stroke" font-weight="600">${(l / 1000).toFixed(2).replace(".", ",")} m</text>`); if (l * s > 34) o.push(`<rect x="${m[0] - 7 * px}" y="${m[1] - 7 * px}" width="${14 * px}" height="${14 * px}" rx="${4 * px}" transform="rotate(${an} ${m.join()})" fill="#fff" stroke="${acc}" stroke-width="${2 * px}"/>`); }); sel.poly.forEach((a) => o.push(`<circle cx="${a[0]}" cy="${a[1]}" r="${8 * px}" fill="${acc}" stroke="#fff" stroke-width="${2.5 * px}"/>`)); }
     }
     if (sel && this.sel.kind === "opening") for (const a of [sel.a, sel.b]) o.push(`<circle cx="${a[0]}" cy="${a[1]}" r="${8 * px}" fill="${acc}" stroke="#fff" stroke-width="${2.5 * px}"/>`);
-    if (sel && this.sel.kind === "item") { const H = this._handles(sel); o.push(`<path d="M${H.t.join()}L${H.r.join()}" stroke="${acc}" stroke-width="${2 * px}"/><circle cx="${H.r[0]}" cy="${H.r[1]}" r="${9 * px}" fill="#fff" stroke="${acc}" stroke-width="${2.5 * px}"/>`); for (const c of H.c) o.push(`<rect x="${c[0] - 6 * px}" y="${c[1] - 6 * px}" width="${12 * px}" height="${12 * px}" rx="${3 * px}" fill="#fff" stroke="${acc}" stroke-width="${2 * px}"/>`); }
+    if (sel && this.sel.kind === "item") { const H = this._handles(sel); o.push(`<path d="M${H.t.join()}L${H.r.join()}" stroke="${acc}" stroke-width="${2 * px}"/><circle cx="${H.r[0]}" cy="${H.r[1]}" r="${9 * px}" fill="#fff" stroke="${acc}" stroke-width="${2.5 * px}"/>`); for (const c of H.g) o.push(`<circle cx="${c[0]}" cy="${c[1]}" r="${8 * px}" fill="${acc}" stroke="#fff" stroke-width="${2.5 * px}"/>`); for (const c of H.c) o.push(`<rect x="${c[0] - 6 * px}" y="${c[1] - 6 * px}" width="${12 * px}" height="${12 * px}" rx="${3 * px}" fill="#fff" stroke="${acc}" stroke-width="${2 * px}"/>`); }
     const d = this.draft;
     if (d?.rect) { const [a, b] = d.rect; o.push(`<rect x="${Math.min(a[0], b[0])}" y="${Math.min(a[1], b[1])}" width="${Math.abs(b[0] - a[0])}" height="${Math.abs(b[1] - a[1])}" fill="${acc}" fill-opacity=".2" stroke="${acc}" stroke-width="${2.5 * px}"/><text x="${(a[0] + b[0]) / 2}" y="${(a[1] + b[1]) / 2}" text-anchor="middle" font-size="${15 * px}" fill="${ink}" font-weight="600">${(Math.abs(b[0] - a[0]) / 1000).toFixed(2)} × ${(Math.abs(b[1] - a[1]) / 1000).toFixed(2)} m</text>`); }
     if (d?.pts) { const q = d.cur ? [...d.pts, d.cur] : d.pts; o.push(`<polyline points="${P(q)}" fill="${acc}" fill-opacity=".12" stroke="${acc}" stroke-width="${3 * px}"/>`); d.pts.forEach((a, i) => o.push(`<circle cx="${a[0]}" cy="${a[1]}" r="${(i ? 6 : 10) * px}" fill="${i ? acc : "#fff"}" stroke="${acc}" stroke-width="${3 * px}"/>`)); }
@@ -204,26 +208,34 @@ export class Editor {
   }
   _itemSvg(i, px, on, acc, ink, ghost, cut) {
     const def = CATALOG[i.type]; if (!def) return ""; const [w, d] = this._dims(i), lit = def.g === "light" || def.g === "sensor", round = lit || ["table_round", "speaker", "humidifier", "plant", "vacuum", "purifier", "fan"].includes(i.type), c = lit ? "#ffc24d" : i.color || (def.g === "furniture" || def.g === "kitchen" || def.g === "bath" ? "#ffffff" : "#aebfe6"), sw = `stroke="${on ? acc : "#4a5162"}" stroke-width="${(on ? 2.5 : 1.3) * px}"`;
-    const body = i.type === "pendant" ? pendantLamps({ ...i, w, d }).lamps.map((l) => `<circle cx="${l.u}" cy="${l.v}" r="${l.r}" fill="${c}" fill-opacity=".9" ${sw}/>`).join("") : i.type === "stairs" ? this._stairSvg({ ...i, w, d }, c, sw, px) : round ? `<ellipse rx="${w / 2}" ry="${d / 2}" fill="${c}" fill-opacity=".9" ${sw}/>` : `<rect x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="${Math.min(60, d * 0.15)}" fill="${c}" fill-opacity=".9" ${sw}/><path d="M${-w / 2},${-d / 2}h${w}" stroke="${on ? acc : "#4a5162"}" stroke-width="${3 * px}"/>`;
+    const body = i.type === "pendant" ? pendantLamps({ ...i, w, d }).lamps.map((l) => `<circle cx="${l.u}" cy="${l.v}" r="${l.r}" fill="${c}" fill-opacity=".9" ${sw}/>`).join("") : i.type === "stairs" ? this._stairSvg({ ...i, w, d }, c, sw, px) : def.blocks ? this._blocksSvg({ ...i, w, d }, c, sw) : round ? `<ellipse rx="${w / 2}" ry="${d / 2}" fill="${c}" fill-opacity=".9" ${sw}/>` : `<rect x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="${Math.min(60, d * 0.15)}" fill="${c}" fill-opacity=".9" ${sw}/><path d="M${-w / 2},${-d / 2}h${w}" stroke="${on ? acc : "#4a5162"}" stroke-width="${3 * px}"/>`;
     const show = Math.max(w, d) / px > 58 || on, linked = i.entity || i.asleep, shot = i.type === "projector" && cut ? pictureOf(i, cut) : null;
     return `<g transform="translate(${i.x} ${i.y}) rotate(${i.rot || 0})">${body}${i.type === "camera" ? `<path d="M0,0L-420,620H420Z" fill="#7aa7ff" fill-opacity=".35"/>` : ""}${shot ? `<path d="M0,${d / 2}L${-shot.w / 2},${shot.d}H${shot.w / 2}Z" fill="#7aa7ff" fill-opacity=".18" pointer-events="none"/><path d="M${-shot.w / 2},${shot.d}h${shot.w}" stroke="#5b8cff" stroke-width="${4 * px}"/>` : ""}${linked ? `<circle cx="${w / 2}" cy="${-d / 2}" r="${5 * px}" fill="#2ebd6b" stroke="#fff" stroke-width="${1.5 * px}"/>` : ""}</g>${show && !ghost ? `<text x="${i.x}" y="${i.y + 4 * px}" font-size="${11 * px}" text-anchor="middle" fill="#20242e" stroke="#fff" stroke-width="${2.5 * px}" stroke-opacity=".8" paint-order="stroke">${esc(i.name || nm(def.n))}</text>` : ""}`;
   }
   /** Steps, and an arrow that points up. */
+  /** The real shape of an object made of several parts. */
+  _blocksSvg(i, c, sw) {
+    const b = CATALOG[i.type].blocks(i), P = (q) => q.map((a) => a.map(Math.round).join()).join(" ");
+    const backs = CATALOG[i.type].parts({ ...i, on: 0 }).filter((p) => p.z1 > 500);
+    return b.map((q) => `<polygon points="${P(q)}" fill="${c}" fill-opacity=".9" ${sw}/>`).join("") + backs.map((p) => `<polygon points="${P(p.q)}" fill="#4a5162" fill-opacity=".22"/>`).join("");
+  }
   _stairSvg(i, c, sw, px) {
     const st = stairSteps(i), mid = st.map((s) => centroid(s.q)), n = mid.length, a = mid[n - 1], b = mid[n - 2], an = Math.atan2(a[1] - b[1], a[0] - b[0]), tip = (t) => `L${a[0] - Math.cos(an + t) * 150},${a[1] - Math.sin(an + t) * 150}`;
     return st.map((s) => `<polygon points="${s.q.map((q) => q.join()).join(" ")}" fill="${c}" fill-opacity=".9" ${sw}/>`).join("") + st.map((s) => railEdges(i, s).flat().map(([j]) => `<path d="M${s.q[j].join()}L${s.q[(j + 1) % 4].join()}" stroke="#4a5162" stroke-width="${Math.max(60, 3 * px)}" stroke-linecap="round"/>`).join("")).join("") + `<path d="M${mid.map((q) => q.join()).join("L")}M${a.join()}${tip(0.6)}M${a.join()}${tip(-0.6)}" fill="none" stroke="#4a5162" stroke-width="${1.8 * px}"/>`;
   }
   _dims(i) { const c = CATALOG[i.type], s = c.size ? c.size(i) : c.s; return [i.w || s[0], i.d || s[1]]; }
-  _handles(i) { const [w, d] = this._dims(i), F = frame(i), out = 30 / this.v.s; return { c: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => F((a * w) / 2, (b * d) / 2)), t: F(0, d / 2), r: F(0, d / 2 + out) }; }
+  _handles(i) { const [w, d] = this._dims(i), F = frame(i), out = 30 / this.v.s; return { c: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => F((a * w) / 2, (b * d) / 2)), t: F(0, d / 2), r: F(0, d / 2 + out), g: (CATALOG[i.type].grips?.({ ...i, w, d }) || []).map((q) => F(...q.at)) }; }
 
   // ------------------------------------------------------------ interaction
   hit(p) {
     const T = 14 / this.v.s, s = this.get(this.sel), L = this.level;
     if (s && this.sel.kind === "room") { const n = s.poly.length; for (let i = 0; i < n; i++) if (dist(p, s.poly[i]) < T) return { h: "vertex", i }; for (let i = 0; i < n; i++) { const a = s.poly[i], b = s.poly[(i + 1) % n]; if (dist(p, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]) < T && dist(a, b) * this.v.s > 34) return { h: "edge", i }; } }
     if (s && this.sel.kind === "opening") for (const e of ["a", "b"]) if (dist(p, s[e]) < T) return { h: "end", e };
-    if (s && this.sel.kind === "item") { const H = this._handles(s); if (dist(p, H.r) < T) return { h: "rot" }; const c = H.c.findIndex((q) => dist(p, q) < T * 0.8); if (c >= 0) return { h: "size", c }; }
-    const items = L.items.map((i) => { const [w, d] = this._dims(i), a = (-(i.rot || 0) * Math.PI) / 180, X = p[0] - i.x, Y = p[1] - i.y, u = X * Math.cos(a) - Y * Math.sin(a), v = X * Math.sin(a) + Y * Math.cos(a), m = Math.max(0, 16 / this.v.s - Math.min(w, d) / 2); return Math.abs(u) < w / 2 + m && Math.abs(v) < d / 2 + m ? { i, a: w * d } : null; }).filter(Boolean).sort((a, b) => a.a - b.a);
-    const flat = (i) => CATALOG[i.type].flat && !CATALOG[i.type].fx; const it = items.find((q) => !flat(q.i));
+    if (s && this.sel.kind === "item") { const H = this._handles(s); if (dist(p, H.r) < T) return { h: "rot" }; const g = H.g.findIndex((q) => dist(p, q) < T); if (g >= 0) return { h: "grip", g }; const c = H.c.findIndex((q) => dist(p, q) < T * 0.8); if (c >= 0) return { h: "size", c }; }
+    const under = supports(L.items), items = L.items.map((i) => { const [w, d] = this._dims(i), a = (-(i.rot || 0) * Math.PI) / 180, X = p[0] - i.x, Y = p[1] - i.y, u = X * Math.cos(a) - Y * Math.sin(a), v = X * Math.sin(a) + Y * Math.cos(a), m = Math.max(0, 16 / this.v.s - Math.min(w, d) / 2); const bl = CATALOG[i.type].blocks; return (bl ? bl({ ...i, w, d }).some((q) => inside([u, v], q)) : Math.abs(u) < w / 2 + m && Math.abs(v) < d / 2 + m) ? { i, a: w * d } : null; }).filter(Boolean).sort((a, b) => a.a - b.a);
+    const flat = (i) => CATALOG[i.type].flat && !CATALOG[i.type].fx; let it = items.find((q) => !flat(q.i));
+    // What stands on top is taken first.
+    for (let up = it; up; up = items.find((q) => under.get(q.i.id) === it.i)) it = up;
     if (it) return { sel: { kind: "item", id: it.i.id } };
     const op = L.openings.map((o) => ({ o, d: project(p, o.a, o.b).d })).sort((a, b) => a.d - b.d)[0]; if (op && op.d < Math.max(90, T)) return { sel: { kind: "opening", id: op.o.id } };
     if (items[0]) return { sel: { kind: "item", id: items[0].i.id } };
@@ -265,7 +277,7 @@ export class Editor {
       if (!far) return; if (D.lock) { this.drag = { ...this.pdrag, on: 1 }; return; }
       if (!D.done) { this.past.push(JSON.stringify({ ...this.plan, levels: this.plan.levels.map((l, i) => (i === this.levelIx ? D.base : l)) })); this.future = []; D.done = 1; } D.on = 1; this._dragTo(D, p); this.render();
     });
-    const up = (e) => {
+    const up = (e) => { this._rest();
       if (!pts.delete(e.pointerId)) return; const D = this.drag, p = this.pos(e); if (pts.size) { this.drag = null; return; } this.drag = null; this.guides = []; if (!D) return;
       if (e.type === "pointercancel") { this.draft = null; this.render(); return; }
       if (D.pan) { if (D.empty && !D.on) { this.sel = null; this.render(); this.inspect(); } return; }
@@ -289,9 +301,10 @@ export class Editor {
       return;
     }
     if (D.t === "end") { const o = B.openings.find((q) => q.id === s.id), keep = D.e === "a" ? o.b : o.a, w = nearestWall([(o.a[0] + o.b[0]) / 2, (o.a[1] + o.b[1]) / 2], this.lines); if (!w) return; const q = project(p, w.wall.a, w.wall.b).p, l = dist(q, keep); if (l < 250) return; const r = Math.round(l / 10) * 10, u = [(q[0] - keep[0]) / l, (q[1] - keep[1]) / l]; s[D.e] = [keep[0] + u[0] * r, keep[1] + u[1] * r]; return; }
-    if (D.t === "rot") { const a = (Math.atan2(p[1] - s.y, p[0] - s.x) * 180) / Math.PI - 90; s.rot = (((Math.round(a / 15) * 15) % 360) + 360) % 360; return; }
+    if (D.t === "rot") { const a = (Math.atan2(p[1] - s.y, p[0] - s.x) * 180) / Math.PI - 90; s.rot = (((Math.round(a / 15) * 15) % 360) + 360) % 360; this._bring(B.items, s, (D.on2 ||= carried(B.items, s.id))); return; }
+    if (D.t === "grip") { const o = B.items.find((q) => q.id === s.id), [w, d] = this._dims(o), a = ((o.rot || 0) * Math.PI) / 180, X = p[0] - o.x, Y = p[1] - o.y; Object.assign(s, CATALOG[o.type].grips({ ...o, w, d })[D.g].set(X * Math.cos(a) + Y * Math.sin(a), -X * Math.sin(a) + Y * Math.cos(a))); return; }
     if (D.t === "size") { const o = B.items.find((q) => q.id === s.id), H = this._handles(o), c = H.c[(D.c + 2) % 4], a = ((o.rot || 0) * Math.PI) / 180, X = p[0] - c[0], Y = p[1] - c[1], u = X * Math.cos(a) + Y * Math.sin(a), v = -X * Math.sin(a) + Y * Math.cos(a), w = Math.max(100, Math.round(Math.abs(u) / 10) * 10), d = Math.max(50, Math.round(Math.abs(v) / 10) * 10), su = Math.sign(u) || 1, sv = Math.sign(v) || 1; s.w = w; s.d = d; s.x = c[0] + ((su * w) / 2) * Math.cos(a) - ((sv * d) / 2) * Math.sin(a); s.y = c[1] + ((su * w) / 2) * Math.sin(a) + ((sv * d) / 2) * Math.cos(a); return; }
-    if (kind === "item") { const o = B.items.find((q) => q.id === s.id); s.x = Math.round((o.x + dx) / 10) * 10; s.y = Math.round((o.y + dy) / 10) * 10; this._stick(s, false); return; }
+    if (kind === "item") { const o = B.items.find((q) => q.id === s.id); s.x = Math.round((o.x + dx) / 10) * 10; s.y = Math.round((o.y + dy) / 10) * 10; D.on2 ||= carried(B.items, s.id); const go = () => this._bring(B.items, s, D.on2); this._hover(s, [o.x + dx, o.y + dy], false, () => { go(); this.render(); }); go(); return; }
     if (kind === "opening") { const o = B.openings.find((q) => q.id === s.id), l = dist(o.a, o.b); this._onWall(s, [(o.a[0] + o.b[0]) / 2 + dx, (o.a[1] + o.b[1]) / 2 + dy], l); return; }
     const o = B.rooms.find((q) => q.id === s.id), k = o.poly.map((_, i) => `${s.id}:${i}`); let best = null;
     o.poly.forEach((v) => { const t = [v[0] + dx, v[1] + dy], q = this.snap(t, k), g = this.guides.length; if (!best || g > best.g) best = { g, d: [q[0] - v[0], q[1] - v[1]], G: this.guides }; }); this.guides = best.G; const [mx, my] = best.d;
@@ -303,13 +316,30 @@ export class Editor {
   _onWall(o, p, l) { const w = nearestWall(p, this.lines); if (!w) return false; const L = dist(w.wall.a, w.wall.b), u = w.wall.u, len = Math.min(l, L - 60); if (len < 200) return false; let t = (w.p[0] - w.wall.a[0]) * u[0] + (w.p[1] - w.wall.a[1]) * u[1]; t = clamp(Math.round(t / 10) * 10, len / 2 + 30, L - len / 2 - 30); o.a = [w.wall.a[0] + u[0] * (t - len / 2), w.wall.a[1] + u[1] * (t - len / 2)]; o.b = [w.wall.a[0] + u[0] * (t + len / 2), w.wall.a[1] + u[1] * (t + len / 2)]; return w.d; }
   /** Put the back of an object against a nearby wall. */
   _stick(i, turn) {
-    const def = CATALOG[i.type]; if (["light"].includes(def.g) && !["led_strip", "wall_light"].includes(i.type) || def.flat || ["chair", "office_chair", "table", "table_round", "coffee_table", "island", "vacuum", "camera", "smoke", "car", "pillar", "plant"].includes(i.type)) return;
-    const w = nearestWall([i.x, i.y], this.lines); if (!w || w.d < 1) return; const [, d] = this._dims(i), n = [(i.x - w.p[0]) / w.d, (i.y - w.p[1]) / w.d], a = (Math.atan2(-n[0], n[1]) * 180) / Math.PI, gap = 65 + d / 2, near = Math.abs(w.d - gap) < Math.max(170, 12 / this.v.s);
+    // On a piece of furniture, the object lines up with it instead of the wall.
+    const under = supports([...this.level.items.filter((q) => q.id !== i.id), i]).get(i.id);
+    if (under) { if (turn) i.rot = under.rot || 0; if (CATALOG[under.type].g === "home" && CATALOG[i.type].g === "home" && dist([under.x, under.y], [i.x, i.y]) < 250) { i.x = under.x; i.y = under.y; i.rot = under.rot || 0; } return; }
+    const def = CATALOG[i.type]; if (["light"].includes(def.g) && !["led_strip", "wall_light"].includes(i.type) || def.flat || def.free || def.g === "sport" || ["chair", "office_chair", "table", "table_round", "coffee_table", "island", "vacuum", "camera", "smoke", "car", "pillar", "plant"].includes(i.type)) return;
+    const w = nearestWall([i.x, i.y], this.lines); if (!w || w.d < 1) return; const [, d] = this._dims(i), n = [(i.x - w.p[0]) / w.d, (i.y - w.p[1]) / w.d], a = (Math.atan2(-n[0], n[1]) * 180) / Math.PI, gap = 65 + d / 2, near = Math.abs(w.d - gap) < Math.max(60, Math.min(120, 6 / this.v.s));
     if (Math.abs(n[0] * w.wall.u[0] + n[1] * w.wall.u[1]) > 0.05) return;
-    if (turn && w.d < gap + 700) i.rot = ((Math.round(a) % 360) + 360) % 360;
-    const diff = Math.abs(((((i.rot || 0) - a + 540) % 360) + 360) % 360 - 180); if ((near || (turn && w.d < gap + 350)) && diff < 3) { i.x = Math.round(w.p[0] + n[0] * gap); i.y = Math.round(w.p[1] + n[1] * gap); }
+    if (turn && w.d < gap + 400) i.rot = ((Math.round(a) % 360) + 360) % 360;
+    const diff = Math.abs(((((i.rot || 0) - a + 540) % 360) + 360) % 360 - 180); if ((near || (turn && w.d < gap + 200)) && diff < 3) { i.x = Math.round(w.p[0] + n[0] * gap); i.y = Math.round(w.p[1] + n[1] * gap); }
   }
-  _ghostAt(p) { this.ghost.x = Math.round(p[0] / 10) * 10; this.ghost.y = Math.round(p[1] / 10) * 10; this._stick(this.ghost, true); this.render(); }
+  /** What stands on an object goes with it. */
+  _bring(items, i, ids) { const o = items.find((q) => q.id === i.id); if (o && ids.length) follow(o, i, this.level.items.filter((q) => ids.includes(q.id)), items); }
+  /** An object follows the pointer freely; it only sticks once the pointer has rested. */
+  _hover(i, p, turn, done) {
+    const h = this._hv; if (h?.i === i && h.stuck && dist(h.p, p) < Math.max(40, 9 / this.v.s)) { Object.assign(i, h.stuck); return; }
+    this._rest(); const n = (this._hv = { i, p }); n.t = setTimeout(() => { if (this._hv !== n) return; this._stick(i, turn); n.stuck = { x: i.x, y: i.y, ...(i.rot != null ? { rot: i.rot } : {}) }; done(); }, 350);
+  }
+  _rest() { clearTimeout(this._hv?.t); this._hv = null; }
+  _ghostAt(p, tap) {
+    // A mouse has already shown where it goes; a finger has not.
+    if (tap && this._gp && dist(this._gp, p) < 6 / this.v.s) { this._rest(); return; }
+    this.ghost.x = Math.round(p[0] / 10) * 10; this.ghost.y = Math.round(p[1] / 10) * 10;
+    if (tap) { this._rest(); this._stick(this.ghost, true); } else { this._gp = p; this._hover(this.ghost, p, true, () => this.render()); }
+    this.render();
+  }
   _polySnap(p) { const d = this.draft, l = d.pts[d.pts.length - 1], q = this.snap(p, [], l), f = d.pts[0]; return d.pts.length > 2 && dist(p, f) < 16 / this.v.s ? [...f] : q; }
   _endRect() {
     const [a, b] = this.draft.rect; this.draft = null; const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]); if (x1 - x0 < 400 || y1 - y0 < 400) return this.render();
@@ -319,7 +349,7 @@ export class Editor {
   _tap(p) {
     const t = this.tool;
     if (t === "poly") { const d = (this.draft ||= { pts: [] }), q = d.pts.length ? this._polySnap(p) : this.snap(p); if (d.pts.length > 2 && dist(q, d.pts[0]) < 2) { this.draft = null; const c = d.pts; if (Math.abs(area(c)) > 2e5) this.addRoom(c); return this.render(); } if (!d.pts.length || dist(q, d.pts[d.pts.length - 1]) > 50) d.pts.push(q); d.cur = null; return this.render(); }
-    if (t === "place" && this.ghost) { this._ghostAt(p); const i = { ...this.ghost, id: uid() }; this.edit(() => { this.level.items.push(i); this.sel = { kind: "item", id: i.id }; }, true); const s = this.sel; this.setTool("select"); this.sel = s; this.render(); return this.inspect(true); }
+    if (t === "place" && this.ghost) { this._ghostAt(p, true); this._gp = null; const i = { ...this.ghost, id: uid() }; this.edit(() => { this.level.items.push(i); this.sel = { kind: "item", id: i.id }; }, true); const s = this.sel; this.setTool("select"); this.sel = s; this.render(); return this.inspect(true); }
     if (t === "scale") { const d = (this.draft ||= { pts: [] }); d.pts.push(p); this.render(); if (d.pts.length === 2) this._scale(d.pts); return; }
     if (t === "calib") return this._calib(p);
     if (t === "passage") return this._passage(p);
@@ -396,25 +426,39 @@ export class Editor {
     if (def.dom.length || def.any) this.pick(tr("entity"), i.entity, def.any ? null : def.dom, null, (v) => (i.entity = v));
     for (const x of def.x || []) this.pick(tr(`x_${x.k}`), i[x.k], x.dom, x.dc, (v) => (i[x.k] = v)); if (i.power) this.text(tr("threshold"), i.threshold ?? 8, (v) => (i.threshold = v), { type: "number" });
     if (i.type === "vacuum" && i.map) { const p = this.robotPos(i.map); if (!this.level.robot || !p) mk("p", "mu", this.in, p ? tr("livePos") : tr("noPos")); if (p) this.button(tr("calib"), () => { this.cal = { id: i.map, pts: [] }; const s = this.sel; this.setTool("calib"); this.sel = s; this.help(tr("calib1")); }, this.level.robot ? "" : "p", "mdi:crosshairs-gps"); }
-    this.choice(tr("type"), i.type, Object.entries(CATALOG).filter(([, c]) => c.g === def.g).map(([k, c]) => [k, nm(c.n)]).sort((a, b) => a[1].localeCompare(b[1])), (v) => { const n = def.row && CATALOG[v].row ? i.n || def.row : 0; i.type = v; for (const k of ["w", "d", "h", "n", "rep", "layout", "shade", "shape", "up", "open", "mat", "mat2", "color2", "rail", "rails", "color3", "flip", "img", "far"]) delete i[k]; if (n) i.n = v === "pendant" ? Math.min(n, 3) : n; });
-    const set = (k) => (v) => { i[k] = typeof v === "number" ? clamp(Math.round(v), 1, 12) : v; if (def.size) delete i.w, delete i.d; }, opts = (o) => Object.entries(o).map(([k, n]) => [k, nm(n.n || n)]);
+    this.choice(tr("type"), i.type, Object.entries(CATALOG).filter(([, c]) => c.g === def.g).map(([k, c]) => [k, nm(c.n)]).sort((a, b) => a[1].localeCompare(b[1])), (v) => { const n = def.row && CATALOG[v].row ? i.n || def.row : 0; i.type = v; for (const k of ["w", "d", "h", "n", "rep", "layout", "shade", "shape", "up", "open", "mat", "mat2", "color2", "rail", "rails", "color3", "style", "seat", "ret", "ret2", "len2", "tier", "on", "flip", "img", "far"]) delete i[k]; if (n) i.n = v === "pendant" ? Math.min(n, 3) : n; });
+    const set = (k) => (v) => { i[k] = typeof v === "number" ? clamp(Math.round(v), 1, 12) : v; if (i.type === "pendant") delete i.w, delete i.d; }, opts = (o) => Object.entries(o).map(([k, n]) => [k, nm(n.n || n)]);
     if (i.type === "stairs") { this.choice(tr("type"), i.shape || "straight", opts(STAIRS), (v) => { i.shape = v; delete i.w; delete i.d; }); if (i.shape !== "spiral") this.check(tr("stairOpen"), i.open, (v) => (i.open = v || undefined)); { const t = mk("div", "two", this.in); this.choice(tr("stepMat"), i.mat || "plain", opts(MATERIALS), (v) => { i.mat = v === "plain" ? undefined : v; delete i.color; }, t); this.choice(tr("frameMat"), i.mat2 || "", [["", tr("reset")], ...opts(MATERIALS)], (v) => { i.mat2 = v || undefined; delete i.color2; }, t); } { const t = mk("div", "two", this.in), spiral = i.shape === "spiral"; this.choice(tr("rail"), i.rail ? (spiral ? "left" : i.rail) : "", [["", tr("railNone")], ...(spiral ? [["left", tr("railOuter")]] : opts(RAIL_SIDES))], (v) => (i.rail = v || undefined), t); if (i.rail) this.choice(tr("railStyle"), i.rails || "wall", opts(RAIL_STYLES), (v) => { i.rails = v === "wall" ? undefined : v; delete i.color3; }, t); } if (this.plan.levels[this.levelIx + 1]) { this.check(tr("stairUp"), i.up !== false, (v) => (i.up = v)); if (i.up !== false) mk("p", "mu", this.in, tr("stairHelp")); } }
-    else if (def.size) { const t = mk("div", "two", this.in); this.choice(tr("layout"), i.layout || "line", opts(PENDANT.layouts), set("layout"), t); this.choice(tr("shade"), i.shade || "cone", opts(PENDANT.shades), (v) => (i.shade = v), t); this.text(tr("lampEach"), i.n || 1, set("n"), { type: "number", keep: false, parent: t }); this.text(tr("fixtures"), i.rep || 1, set("rep"), { type: "number", keep: false, parent: t }); }
+    else if (i.type === "pendant") { const t = mk("div", "two", this.in); this.choice(tr("layout"), i.layout || "line", opts(PENDANT.layouts), set("layout"), t); this.choice(tr("shade"), i.shade || "cone", opts(PENDANT.shades), (v) => (i.shade = v), t); this.text(tr("lampEach"), i.n || 1, set("n"), { type: "number", keep: false, parent: t }); this.text(tr("fixtures"), i.rep || 1, set("rep"), { type: "number", keep: false, parent: t }); }
+    else if (def.styles) { const first = Object.keys(def.styles)[0]; this.choice(tr("style"), i.style || first, opts(def.styles), (v) => { i.style = v === first ? undefined : v; for (const k of ["w", "d", "h", "seat", "ret", "ret2", "len2"]) delete i[k]; }); }
+    else if (def.levels) this.text(tr("shelves"), i.n || def.levels, (v) => (i.n = clamp(Math.round(v), 2, 8)), { type: "number", keep: false });
     else if (def.row) this.text(tr("lampCount"), i.n || def.row, set("n"), { type: "number", keep: false });
+    this._onTop(i);
     this.text(tr("name"), i.name, (v) => (i.name = v || undefined), { ph: nm(def.n) });
-    const t = mk("div", "two", this.in); this.text(tr("width"), Math.round(w / 10), (v) => (i.w = clamp(v * 10, 50, 20000)), { type: "number", parent: t }); this.text(tr("depth"), Math.round(d / 10), (v) => (i.d = clamp(v * 10, 30, 20000)), { type: "number", parent: t }); this.text(tr("rotation"), i.rot || 0, (v) => (i.rot = ((v % 360) + 360) % 360), { type: "number", parent: t }); this.text(tr("height"), i.h ? Math.round(i.h / 10) : "", (v) => (i.h = v ? clamp(v * 10, 10, 3000) : undefined), { type: "number", empty: 1, parent: t });
+    const t = mk("div", "two", this.in); this.text(tr(i.type === "sofa_corner" ? "sofaW" : "width"), Math.round(w / 10), (v) => (i.w = clamp(v * 10, 50, 20000)), { type: "number", parent: t }); this.text(tr(i.type === "sofa_corner" ? "sofaD" : "depth"), Math.round(d / 10), (v) => (i.d = clamp(v * 10, 30, 20000)), { type: "number", parent: t }); this.text(tr("rotation"), i.rot || 0, (v) => (i.rot = ((v % 360) + 360) % 360), { type: "number", parent: t }); this.text(tr("height"), i.h ? Math.round(i.h / 10) : "", (v) => (i.h = v ? clamp(v * 10, 10, 3000) : undefined), { type: "number", empty: 1, parent: t });
+    if (i.type === "sofa_corner") { const q = sofaDims({ ...i, w, d }), p = mk("div", "two", this.in), one = (k, name) => this.text(tr(name), Math.round(q[k] / 10), (v) => (i[k] = clamp(v * 10, 450, 20000)), { type: "number", keep: false, parent: p }); one("seat", "sofaSeat"); one("ret", "sofaRet"); if (q.two) { one("ret2", "sofaRet2"); one("len2", "sofaLen2"); } mk("p", "mu", this.in, tr("sofaHelp")); }
     if (i.type === "projector") { const s = pictureOf(i, compile(this.level)), p = mk("div", "two", this.in), num = (k, lo, hi) => (v) => (i[k] = v ? clamp(v * 10, lo, hi) : undefined); this.text(tr("pictureWidth"), i.img ? Math.round(i.img / 10) : "", num("img", 300, 8000), { type: "number", empty: 1, parent: p, ph: Math.round(s.w / 10) }); this.text(tr("pictureFar"), i.far ? Math.round(i.far / 10) : "", num("far", 200, 15000), { type: "number", empty: 1, parent: p, ph: Math.round(s.d / 10) }); mk("p", "mu", this.in, tr("pictureHelp")); }
-    if (["furniture", "kitchen", "bath", "machine"].includes(def.g) || def.size) this.color(tr(i.type === "stairs" ? "stepColor" : "color"), i, "color", i.type === "stairs" ? toHex(stairLook(i).step.c) : "#c4baaa");
+    if (["furniture", "kitchen", "bath", "machine", "sport"].includes(def.g) || def.col || i.type === "pendant") this.color(tr(i.type === "stairs" ? "stepColor" : "color"), i, "color", i.type === "stairs" ? toHex(stairLook(i).step.c) : "#c4baaa");
     if (i.type === "stairs") this.color(tr("frameColor"), i, "color2", toHex(stairLook({ ...i, rgb: rgbOf(i.color) }).frame.c));
     if (i.type === "stairs" && i.rail) this.color(tr("railColor"), i, "color3", toHex(railColor({ ...i, rgb: rgbOf(i.color), rgb2: rgbOf(i.color2) })));
     if (i.type === "sofa_corner" || (i.type === "stairs" && i.shape && i.shape !== "straight")) this.button(tr("mirror"), () => this.edit(() => (i.flip = !i.flip)), "", "mdi:flip-horizontal");
     this.pick(tr("showIf"), i.show, ["input_boolean", "binary_sensor", "switch", "person"], null, (v) => (i.show = v)); if (i.entity && !def.lamp) this.text(tr("onStates"), i.on_states, (v) => (i.on_states = v || undefined), { ph: "running, washing" });
-    this.button(tr("rotPic"), () => this.edit(() => (i.rot = ((i.rot || 0) + 90) % 360)), "", "mdi:rotate-right");
+    this.button(tr("rotPic"), () => this.edit(() => { const was = JSON.parse(JSON.stringify(this.level.items)), on = carried(was, i.id); i.rot = ((i.rot || 0) + 90) % 360; this._bring(was, i, on); }), "", "mdi:rotate-right");
     this.button(tr("duplicate"), () => { const n = { ...i, id: uid(), x: i.x + 300, y: i.y + 300 }; this.edit(() => { this.level.items.push(n); this.sel = { kind: "item", id: n.id }; }, true); this.inspect(true); }, "", "mdi:content-copy"); this.button(tr("delete"), () => this.remove(), "d", "mdi:delete-outline");
   }
+  /** What it stands on, and what stands on it. */
+  _onTop(i) {
+    const L = this.level.items, label = (q) => q.name || nm(CATALOG[q.type].n), go = (q, k) => this.button(tr(k) + label(q), () => { this.sel = { kind: "item", id: q.id }; this.render(); this.inspect(true); }, "", CATALOG[q.type].i);
+    const now = supports(L), s = now.get(i.id) || (canStand(i) && supports(L, i.id).get(i.id)) || (i.on === false && supports(L.map((q) => (q === i ? { ...q, on: true } : q))).get(i.id));
+    if (s) {
+      this.check(tr("standsOn") + label(s), now.has(i.id), (v) => { i.on = v; if (!v) delete i.tier; });
+      if (now.has(i.id)) { const t = tiersOf(s); if (t.length > 1) this.choice(tr("tier"), String(Math.min(i.tier ?? t.length - 1, t.length - 1)), t.map((_, n) => [String(n), n === t.length - 1 ? tr("tierTop") : `${n + 1}`]).reverse(), (v) => (i.tier = +v)); go(s, "pickIt"); }
+    }
+    for (const q of L) if (now.get(q.id)?.id === i.id) go(q, "above");
+  }
   _catalog() {
-    this.title(tr("object"), "mdi:sofa-outline"); const s = mk("input", "", this.field(tr("search"))); s.type = "search"; const box = mk("div", "", this.in), norm = (t) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    const list = () => { box.textContent = ""; const q = norm(s.value.trim()); let any = 0; for (const g in GROUPS) { const m = Object.entries(CATALOG).filter(([, d]) => d.g === g && (!q || norm(d.n.fr + " " + d.n.en).includes(q))); if (!m.length) continue; any = 1; mk("h3", "", box, nm(GROUPS[g])); const r = mk("div", "gr", box); for (const [k, d] of m) { const b = mk("button", "", r); icon(d.i, b); mk("span", "", b, nm(d.n)); b.onclick = () => { this.setTool("place"); this.ghost = { id: "g", type: k, x: this.v.x - 9999, y: this.v.y - 9999 }; this.help(tr("helpPlace") + nm(d.n)); }; } } if (!any) mk("p", "mu", box, tr("noResult")); }; s.oninput = list; list();
+    this.title(tr("object"), "mdi:sofa-outline"); const s = mk("input", "", this.field(tr("search"))); s.type = "search"; s.placeholder = tr("searchPh"); s.parentElement.classList.add("sr"); s.onkeydown = (e) => { if (e.key === "Enter" && s.value.trim()) box.querySelector("button")?.click(); }; if (!this.sm) setTimeout(() => s.isConnected && s.focus({ preventScroll: true })); const box = mk("div", "", this.in), words = (d) => norm(`${d.n.fr} ${d.n.en} ${d.k || ""} ${nm(GROUPS[d.g])} ${Object.values(d.styles || {}).map((n) => `${n.fr} ${n.en}`).join(" ")}`), norm = (t) => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const list = () => { box.textContent = ""; const q = norm(s.value.trim()); let any = 0; for (const g in GROUPS) { const m = Object.entries(CATALOG).filter(([, d]) => d.g === g && (!q || q.split(/\s+/).every((w) => words(d).includes(w)))); if (!m.length) continue; any = 1; mk("h3", "", box, nm(GROUPS[g])); const r = mk("div", "gr", box); for (const [k, d] of m) { const b = mk("button", "", r); icon(d.i, b); mk("span", "", b, nm(d.n)); b.onclick = () => { this.setTool("place"); this.ghost = { id: "g", type: k, x: this.v.x - 9999, y: this.v.y - 9999 }; this.help(tr("helpPlace") + nm(d.n)); }; } } if (!any) mk("p", "mu", box, tr("noResult")); }; s.oninput = list; list();
   }
 
   // --------------------------------------------------------------- picture

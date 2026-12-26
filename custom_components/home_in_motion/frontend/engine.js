@@ -1,5 +1,6 @@
 // The living model: draws a compiled plan on a canvas and keeps it moving.
 import { compile, frame, pictureOf, paintOrder, labelPoint, project, clamp, lerp, dist, bounds, inside } from "./geometry.js";
+import { supports, topOf, baseOf } from "./stack.js";
 import { CATALOG, STAIR_RISE, stairSteps, openStairs, stairLook, MATERIALS, isActive, phaseOf, minutesOf } from "./items.js";
 import { tr, nm, isFr } from "./i18n.js";
 import { roofOf, drawRoof, drawFlow } from "./roof.js";
@@ -178,6 +179,8 @@ export class Scene {
       if (def.glow) o.src = o.shot ? F(0, o.shot.d) : [o.x, o.y];
       return o;
     });
+    // What stands on what: the height follows, even on a desk that moves.
+    const on = supports(f.items); for (const o of f.items) { const s = on.get(o.id); if (s) { o.under = s; o.base = baseOf(o); } }
     return f;
   }
 
@@ -262,6 +265,7 @@ export class Scene {
       o.shown = seen || !!this.edit; o.active = seen && isActive(o, S);
       const st = S(o.entity || o.asleep), un = !!o.entity && (!st || st.state === "unavailable");
       if (o.def.lamp && st) { const a = st.attributes; o.effect = !!a.effect && !/^(off|none|solid)$/i.test(a.effect); o.bri = o.active ? 0.4 + 0.6 * ((a.brightness ?? 255) / 255) : o.bri || 1; const c = a.rgb_color || (a.color_temp_kelvin && kelvin(a.color_temp_kelvin)) || null; if (o.active || !o.lit) o.lit = o.def.tint || c || [255, 200, 130]; }
+      if (o.def.fresh) o.value = un ? "" : text(o.entity);
       if (o.type === "washer") o.ph = phaseOf(o, S);
       if (o.type === "ac") o.heatMode = /heat/.test(`${st?.attributes.hvac_action || st?.state}`);
       if (o.progress) { const p = this.num(o.progress); o.prog = p == null ? null : clamp(p / 100, 0, 1); }
@@ -298,7 +302,7 @@ export class Scene {
     this.hud.textContent = "";
     for (const [ic, t, c, id] of H) { const b = el(c, this.hud, "button"); el("", b, "ha-icon").setAttribute("icon", ic); b.append(t); b.onclick = () => id && this._info(id); if (!id) b.style.cursor = "default"; }
     this.hud.style.right = (this.plan.levels.length > 1 || this.canShut) && this.el.clientWidth >= 600 ? "150px" : "";
-    clearTimeout(this._fd); if (this.items.some((o) => o.type === "feeder" && o.active)) this._fd = setTimeout(() => !this.dead && this.update(), 20000);
+    clearTimeout(this._fd); if (this.items.some((o) => (o.type === "feeder" || o.def.fresh) && o.active)) this._fd = setTimeout(() => !this.dead && this.update(), 20000);
     this.alarm = alarm; this._sheet(); this._legend(); this.kick();
   }
 
@@ -390,10 +394,13 @@ export class Scene {
     this.el.addEventListener("wheel", (e) => { if (e.composedPath().includes(this.sh)) return; e.preventDefault(); this.zoom = clamp(this.zoom * (e.deltaY < 0 ? 1.08 : 0.93), 0.5, 5); this.kick(); }, { passive: false });
   }
 
+  /** How far an object is raised by what carries it. */
+  _lift(o) { const s = o.under; return s ? this._lift(s) + topOf(s, o, { level: s.lvl }) - o.base : 0; }
   /** Outline of an object on screen: the hull of its box. */
-  _hull(o) {
+  _hulls(o) { return o.def.blocks ? o.def.blocks(o).map((b) => this._hull(o, b.map((q) => o.F(...q)))) : [this._hull(o)]; }
+  _hull(o, foot = o.foot) {
     if (!o.zr) { const p = o.def.parts?.({ ...o, on: 0 }), h = o.h || 60; o.zr = p?.length ? [Math.min(...p.map((q) => q.z0)), Math.max(...p.map((q) => q.z1))] : o.def.flat || !o.def.lamp ? [0, o.def.flat ? 5 : h] : o.type === "led_strip" ? [Math.max(0, (o.h || 40) - 60), (o.h || 40) + 40] : [o.def.z - 130, o.def.z + 30]; }
-    const pts = o.foot.flatMap((q) => o.zr.map((z) => o.fl.P(q[0], q[1], z))).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const pts = foot.flatMap((q) => o.zr.map((z) => o.fl.P(q[0], q[1], z + (o.lift || 0)))).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const half = (l) => { const h = []; for (const p of l) { while (h.length > 1 && (h[h.length - 1][0] - h[h.length - 2][0]) * (p[1] - h[h.length - 2][1]) - (h[h.length - 1][1] - h[h.length - 2][1]) * (p[0] - h[h.length - 2][0]) <= 0) h.pop(); h.push(p); } h.pop(); return h; };
     return [...half(pts), ...half(pts.slice().reverse())];
   }
@@ -411,8 +418,8 @@ export class Scene {
     let best = null;
     for (const o of f.items) {
       if (!o.shown) continue;
-      const h = this._hull(o), xs = h.map((p) => p[0]), ys = h.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), near = Math.hypot(x - (x0 + x1) / 2, y - (y0 + y1) / 2) < 14;
-      if (!near && !(h.length > 2 && inside([x, y], h))) continue;
+      const all = this._hulls(o), h = all.flat(), xs = h.map((p) => p[0]), ys = h.map((p) => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), near = Math.hypot(x - (x0 + x1) / 2, y - (y0 + y1) / 2) < 14;
+      if (!near && !all.some((q) => q.length > 2 && inside([x, y], q))) continue;
       const a = (x1 - x0) * (y1 - y0) + (o.def.flat ? 1e9 : 0) - (o.id === this.sel ? 1e10 : 0); if (!best || a < best.a) best = { o, a };
     }
     return best?.o || null;
@@ -548,6 +555,7 @@ export class Scene {
       if (o.type === "desk") o.lvl = o.level ? this.ease(`l${o.id}`, o.level, 1500) : null;
       if (o.shown && o.def.fx && !heat && (o.def.always || ((o.v1 > 0 || o.occ > 0) && (!o.def.lamp || o.effect || o.type === "tree" || o.type === "candle")))) this.busy = true;
     }
+    for (const o of items) o.lift = this._lift(o);
     const lampOn = f.lamps.filter((o) => o.shown && o.v1 > 0.005 && !heat);
     const lum = (x, y, grp) => { let v = amb; for (const l of lampOn) { if (l.grp !== grp) continue; const d = Math.hypot(x - l.x, y - l.y) / l.def.lamp; if (d < 1) v += 0.5 * (1 - d) * l.v1 * l.bri; } for (const o of glows) if (o.grp === grp) { const d = Math.hypot(x - o.src[0], y - o.src[1]) / 3600; if (d < 1) v += 0.28 * (1 - d) * o.v1; } return Math.min(1.08, v + 0.12); };
     const glows = items.filter((o) => o.def.glow && o.shown && o.v1 > 0.005 && !heat);
@@ -615,7 +623,7 @@ export class Scene {
     for (const q of f.holes) { floor(); for (const p of q.steps) { g.beginPath(); path(p.q); g.fillStyle = rgb(q.c, amb * (0.12 + 0.72 * p.t * p.t)); g.fill(); g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 18; g.stroke(); } }
 
     // Flat things: rugs, camera cones, ripples
-    const ctxOf = (o) => ({ item: o, t: T, on: o.v1, k, pt: (u, v, z) => { const q = o.F(u, v); return P(q[0], q[1], z); }, faces: (n) => { const a = ((o.rot || 0) * Math.PI) / 180, X = n[0] * Math.cos(a) - n[1] * Math.sin(a), Y = n[0] * Math.sin(a) + n[1] * Math.cos(a); return X * view[0] + Y * view[1] > 0.02; }, v: clamp(o.lm, 0, 1), col: o.def.lamp ? (o.effect ? null : o.lit) : null, effect: o.effect, phase: o.ph, progress: o.prog, done: o.done, occupied: o.occ || 0, heat: o.heatMode, jx: o.jx || 0, jy: o.jy || 0 });
+    const ctxOf = (o) => ({ item: o, t: T, on: o.v1, k, pt: (u, v, z) => { const q = o.F(u, v); return P(q[0], q[1], z + o.lift); }, amb, value: o.value, faces: (n) => { const a = ((o.rot || 0) * Math.PI) / 180, X = n[0] * Math.cos(a) - n[1] * Math.sin(a), Y = n[0] * Math.sin(a) + n[1] * Math.cos(a); return X * view[0] + Y * view[1] > 0.02; }, v: clamp(o.lm, 0, 1), col: o.def.lamp ? (o.effect ? null : o.lit) : null, effect: o.effect, phase: o.ph, progress: o.prog, done: o.done, occupied: o.occ || 0, heat: o.heatMode, jx: o.jx || 0, jy: o.jy || 0 });
     const flat = (o) => {
       if (!o.shown) return;
       if (o.def.floor) { floor(); g.save(); if (o.type === "camera") clipTo((r) => (o.room ? r.grp === o.grp : true)); g.translate(o.x, o.y); g.rotate(((o.rot || 0) * Math.PI) / 180); if (!heat || o.type === "rug") o.def.floor(g, ctxOf(o)); if (o.type === "rug") { g.fillStyle = `rgba(8,12,34,${(1 - amb) * 0.8})`; g.fillRect(-o.w / 2, -o.d / 2, o.w, o.d); } g.restore(); }
@@ -634,10 +642,10 @@ export class Scene {
     for (const o of items) {
       if (!o.shown || !o.def.parts) continue;
       const shake = o.def.shake && o.v1 > 0 && !heat && !this.still ? o.def.shake * (o.ph === "spin" ? 24 : 8) * o.v1 : 0; o.jx = shake * Math.sin(T * 47); o.jy = shake * Math.cos(T * 39);
-      const parts = o.def.parts({ ...o, on: o.v1, level: o.lvl }), z1 = parts.reduce((a, p) => Math.max(a, p.z1), 0), z0 = parts.reduce((a, p) => Math.min(a, p.z0), 9999), T0 = (q) => o.F(q[0] + o.jx, q[1] + o.jy);
-      const list = parts.map((p) => ({ p: p.q.map(T0), top: p.top && p.top.map(T0), z0: p.z0, z1: p.z1, c: p.c, mat: p.mat, lows: p.lows, tops: p.tops, round: p.round }));
-      // Things can stand under open stairs: each piece finds its own place in the drawing order.
-      if (openStairs(o)) for (const p of list) units.push({ p: p.p, z0: p.z0, z1: p.z1, item: o, list: [p] });
+      const parts = o.def.parts({ ...o, on: o.v1, level: o.lvl, t: T }), z1 = o.lift + parts.reduce((a, p) => Math.max(a, p.z1), 0), z0 = o.lift + parts.reduce((a, p) => Math.min(a, p.z0), 9999), up = (z) => z + o.lift, T0 = (q) => o.F(q[0] + o.jx, q[1] + o.jy);
+      const list = parts.map((p) => ({ p: p.q.map(T0), top: p.top && p.top.map(T0), z0: up(p.z0), z1: up(p.z1), c: p.c, mat: p.mat, lows: p.lows?.map(up), tops: p.tops?.map(up), round: p.round }));
+      // Things can stand under open stairs or on a shelf: each piece finds its own place in the drawing order.
+      if (openStairs(o) || o.def.pieces) for (const p of list) units.push({ p: p.p, z0: p.z0, z1: p.z1, item: o, list: [p] });
       else units.push({ p: o.foot, z0, z1, item: o, list });
       if (o.shot && !heat) { const { d, w, z } = o.shot; units.push({ p: [[-w / 2, d - 10], [w / 2, d - 10], [w / 2, d + 10], [-w / 2, d + 10]].map((q) => o.F(...q)), z0: z, z1: z + w * 0.5625, at: o.src, grp: o.grp, draw: () => o.def.picture(g, ctxOf(o)) }); }
     }
@@ -685,7 +693,7 @@ export class Scene {
     for (const o of items) if (o.def.alarm && o.v1 > 0.01 && o.room) { floor(); g.beginPath(); path(o.room.poly); g.fillStyle = `rgba(${o.def.alarm.join()},${o.v1 * (0.3 + 0.25 * Math.sin(T * 6))})`; g.fill(); g.setTransform(dp, 0, 0, dp, 0, 0); this.busy = true; }
 
     const pick = this.edit && this.sel && items.find((o) => o.id === this.sel);
-    if (pick) { g.save(); g.beginPath(); path(this._hull(pick)); g.fillStyle = "rgba(91,140,255,.22)"; g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 4.5; g.lineJoin = "round"; g.stroke(); g.strokeStyle = "#5b8cff"; g.lineWidth = 2.5; g.stroke(); g.restore(); }
+    if (pick) { g.save(); g.beginPath(); this._hulls(pick).forEach(path); g.fillStyle = "rgba(91,140,255,.22)"; g.fill(); g.strokeStyle = "#fff"; g.lineWidth = 4.5; g.lineJoin = "round"; g.stroke(); g.strokeStyle = "#5b8cff"; g.lineWidth = 2.5; g.stroke(); g.restore(); }
     // The picture of the selected projector stays outlined, even when it is off.
     if (pick?.shot) { const { d, w, z } = pick.shot; g.save(); g.beginPath(); path([[-w / 2, z], [w / 2, z], [w / 2, z + w * 0.5625], [-w / 2, z + w * 0.5625]].map(([u, h]) => P(...pick.F(u, d), h))); g.setLineDash([7, 5]); g.strokeStyle = "#5b8cff"; g.lineWidth = 2.5; g.stroke(); g.restore(); }
 
@@ -698,7 +706,7 @@ export class Scene {
     const q = !foc && this.zoom < 1.4 ? (this.small ? 0.86 : 1) * (this.stacked ? 0.9 : 1) : 1;
     for (const r of M.rooms) put(r.elb, r.at[0], r.at[1], 200, q);
     const top = (o) => (o.def.z ?? (o.def.parts ? (o.topZ ??= o.def.parts({ ...o, on: 0 }).reduce((a, p) => Math.max(a, p.z1), 0)) + 330 : 400));
-    for (const o of items) if (o.eic) put(o.eic, o.live ? o.live[0] : o.x, o.live ? o.live[1] : o.y, top(o), q);
+    for (const o of items) if (o.eic) put(o.eic, o.live ? o.live[0] : o.x, o.live ? o.live[1] : o.y, top(o) + (o.lift || 0), q);
   }
 
   /** Height to add to the framing for a cathedral ceiling. */
