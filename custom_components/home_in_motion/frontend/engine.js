@@ -83,7 +83,7 @@ export class Scene {
     root.append(style, this.el);
     this.sunEl = el("sn", this.el); this.wx = el("wx", this.el); this.cv = el("", this.el, "canvas"); this.g = this.cv.getContext("2d");
     this.lay = el("", this.el); this.hud = el("hud", this.el); this.lvEl = el("lv", this.el); this.ct = el("ct", this.el); this.sh = el("sh", this.el); this.lg = el("lg", this.el);
-    Object.assign(this, { yaw: null, pitch: 0.92, tilt: 0.92, zoom: 1, focus: null, heat: null, spin: false, all: false, still: matchMedia("(prefers-reduced-motion:reduce)").matches, e: new Map(), trails: {}, levelIx: 0, stack: true, shut: false, roof: null, floors: [], edit: null, sel: null, selRoom: null, onHold: null, onLevel: null });
+    Object.assign(this, { yaw: null, pitch: 0.92, tilt: 0.92, zoom: 1, pan: [0, 0], focus: null, heat: null, spin: false, all: false, still: matchMedia("(prefers-reduced-motion:reduce)").matches, e: new Map(), trails: {}, levelIx: 0, stack: true, shut: false, roof: null, floors: [], edit: null, sel: null, selRoom: null, onHold: null, onLevel: null });
     this._controls(); this._pointer();
     this.ro = new ResizeObserver(() => { this._fit(); this.kick(); }); this.ro.observe(this.el);
     this.io = new IntersectionObserver((r) => { this.seen = r[r.length - 1].isIntersecting; if (this.seen) this.kick(); }); this.io.observe(this.el);
@@ -353,6 +353,7 @@ export class Scene {
 
   _controls() {
     const add = (icon, key, fn) => { const b = el("", this.ct, "button"); b.title = tr(key); b.setAttribute("aria-label", tr(key)); const i = el("", b, "ha-icon"); i.setAttribute("icon", icon); b.onclick = () => fn(b, i); return b; };
+    this.homeEl = add("mdi:image-filter-center-focus", "recenter", () => { this._center(); this.kick(); }); this.homeEl.style.display = "none";
     add("mdi:rotate-3d-variant", "spin", (b) => { this.spin = !this.spin; b.className = this.spin ? "on" : ""; this.kick(); });
     add("mdi:floor-plan", "top", (b) => { const t = this.pitch > 1.4; this._move = null; this.pitch = t ? this.tilt : 1.57; this.yaw = t ? null : 0; b.className = t ? "" : "on"; this.kick(); });
     add("mdi:thermometer", "heat", (b, i) => { this.heat = !this.heat ? "t" : this.heat === "t" ? "h" : null; b.className = this.heat ? "on" : ""; i.setAttribute("icon", this.heat === "h" ? "mdi:water-percent" : "mdi:thermometer"); this.update(); });
@@ -362,16 +363,28 @@ export class Scene {
     add("mdi:plus", "zoomIn", () => { this.zoom = Math.min(5, this.zoom * 1.25); this.kick(); });
     add("mdi:minus", "zoomOut", () => { this.zoom = Math.max(0.5, this.zoom / 1.25); this.kick(); });
   }
+  /** Slide the view by some pixels. What stands in the middle is also what the view turns around. */
+  _slide(dx, dy) { const { k, c, s, sp, max } = this._cam || {}; if (!k) return; const A = -dx / k, B = -dy / (k * sp), x = this.pan[0] + A * c - B * s, y = this.pan[1] + A * s + B * c, f = Math.min(1, max / (Math.hypot(x, y) || 1)); this.pan = [x * f, y * f]; }
+  /** Zoom on a point of the screen, which stays in place. */
+  _zoomAt(f, x, y) { const was = this.zoom, C = this._cam; this.zoom = clamp(was * f, 0.5, 5); if (C) { const q = 1 - this.zoom / was; this._slide((x - C.cx) * q * (was / this.zoom), (y - C.cy) * q * (was / this.zoom)); C.k *= this.zoom / was; } }
+  /** With floors pulled apart, the view turns around the floor in the middle of the screen, not around the gap between two floors. */
+  _hang() {
+    const C = this._cam; if (!C || !this.stacked || this.shut || this.focus || (!this.pan[0] && !this.pan[1] && this.zoom === 1)) return; let best = null;
+    for (const f of this.floors) { const p = f.unP(C.cx, C.cy), b = f.m.box, d = Math.hypot(p[0] - clamp(p[0], b.x0, b.x1), p[1] - clamp(p[1], b.y0, b.y1)); if (!best || d <= best.d) best = { f, p, d }; }
+    this.pan = [this.pan[0] + best.p[0] - C.ox, this.pan[1] + best.p[1] - C.oy]; this._floorAt = best.f.i; C.ox = best.p[0]; C.oy = best.p[1];
+  }
+  /** Back to the whole view, gently. */
+  _center(zoom = true) { const C = this._cam; if (this._floorAt != null && C) { const B = (C.mid - C.mid0) / -C.sp; this.pan = [this.pan[0] - B * C.s, this.pan[1] + B * C.c]; this._floorAt = null; } const go = (k, f) => { const e = this.e.get(k); if (e) { e.v = f(e.v); e.to = NaN; } }; go("ox", (v) => v + this.pan[0]); go("oy", (v) => v + this.pan[1]); this.pan = [0, 0]; if (zoom) { go("k", (v) => v * this.zoom); this.zoom = 1; } }
   _pointer() {
-    const pt = new Map(); let mv = 0, pd = 0;
+    const pt = new Map(); let mv = 0, pd = 0, pm = null, slide = false;
     const at = (e) => { const r = this.el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     const under = (e) => { const p = e.composedPath(); return this.items?.find((o) => o.eic && p.includes(o.eic)) || (this.m?.rooms.some((r) => p.includes(r.elb)) ? null : this.hitItem(...at(e))); };
     const hold = (o) => { if (!o || !this.onHold) return; clearTimeout(this._hold); mv = 99; pt.clear(); this.onHold(o.id); };
     let down = null, tapped = null;
     this.el.addEventListener("pointerdown", (e) => {
-      mv = 0; pd = 0; down = tapped = null; clearTimeout(this._hold);
+      mv = 0; pd = 0; pm = null; down = tapped = null; clearTimeout(this._hold);
       const path = e.composedPath(); if (path.some((n) => n === this.ct || n === this.sh || n === this.lvEl || n === this.hud)) return;
-      pt.set(e.pointerId, [e.clientX, e.clientY]); if (pt.size > 1 || e.button) return;
+      pt.set(e.pointerId, [e.clientX, e.clientY]); slide = pt.size === 1 && (e.button === 1 || (!e.button && e.shiftKey)); if (slide) { this.el.style.cursor = "grabbing"; return; } if (pt.size === 2) { const [a, b] = [...pt.values()]; pd = Math.hypot(a[0] - b[0], a[1] - b[1]); pm = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; } if (pt.size > 1 || e.button) return; this._hang();
       if (this.edit) { if (!this.m.rooms.some((r) => path.includes(r.elb))) { const o = under(e); down = { at: at(e), id: o?.id, grab: !!o && o.id === this.sel }; } }
       else if (this.onHold) { const o = under(e); if (o) this._hold = setTimeout(() => mv <= 6 && hold(o), 550); }
     });
@@ -382,16 +395,19 @@ export class Scene {
       const dx = e.clientX - p[0], dy = e.clientY - p[1]; pt.set(e.pointerId, [e.clientX, e.clientY]); mv += Math.abs(dx) + Math.abs(dy);
       if (mv > 6) clearTimeout(this._hold);
       if (pt.size === 1 && down?.grab) { if (mv > 6) { const a = this.unP(...down.at), b = this.unP(...at(e)); if (!down.on) { down.on = 1; this.edit.grab(); } this.edit.move(b[0] - a[0], b[1] - a[1]); } return; }
-      if (pt.size === 2) { const a = [...pt.values()], d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]); if (pd) this.zoom = clamp((this.zoom * d) / pd, 0.5, 5); pd = d; }
+      if (pt.size === 2) { const a = [...pt.values()], d = Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]), m = [(a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2]; if (pd) { const b = this.el.getBoundingClientRect(); this._slide(m[0] - pm[0], m[1] - pm[1]); this._zoomAt(d / pd, m[0] - b.left, m[1] - b.top); } pd = d; pm = m; }
+      else if (slide) { if (mv > 3) this._slide(dx, dy); }
       else if (mv > 6) { this._move = null; this.yaw += dx * 0.007; this.pitch = clamp(this.pitch + dy * 0.005, 0.4, 1.57); } else return;
       this.kick();
     };
-    this._up = (e) => { clearTimeout(this._hold); if (!pt.delete(e.pointerId)) return; pd = 0; const d = down; down = null; if (!d || !this.edit) return; if (d.on) this.edit.drop(); else if (e.type === "pointerup" && mv <= 6) tapped = d; };
+    this._up = (e) => { clearTimeout(this._hold); if (!pt.delete(e.pointerId)) return; pd = 0; pm = null; if (slide) { slide = false; this.el.style.cursor = ""; } const d = down; down = null; if (!d || !this.edit) return; if (d.on) this.edit.drop(); else if (e.type === "pointerup" && mv <= 6) tapped = d; };
     window.addEventListener("pointermove", this._mv); ["pointerup", "pointercancel"].forEach((n) => window.addEventListener(n, this._up));
     this.el.addEventListener("click", (e) => { if (mv > 6) { e.stopPropagation(); e.preventDefault(); } }, true);
     // On the click, not before: the panel that opens must not receive it.
     this.el.addEventListener("click", () => { const d = tapped; tapped = null; if (d && this.edit) this.edit.tap(this.unP(...d.at), d.id); });
-    this.el.addEventListener("wheel", (e) => { if (e.composedPath().includes(this.sh)) return; e.preventDefault(); this.zoom = clamp(this.zoom * (e.deltaY < 0 ? 1.08 : 0.93), 0.5, 5); this.kick(); }, { passive: false });
+    this.el.addEventListener("wheel", (e) => { if (e.composedPath().includes(this.sh)) return; e.preventDefault(); this._zoomAt(e.deltaY < 0 ? 1.08 : 0.93, ...at(e)); this.kick(); }, { passive: false });
+    // The wheel button must not start the scrolling of the page.
+    this.el.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
   }
 
   /** How far an object is raised by what carries it. */
@@ -481,10 +497,13 @@ export class Scene {
     this.lay.style.opacity = 1 - cl; this.lay.style.visibility = cl > 0.98 ? "hidden" : "";
     // On a phone, the room sheet must not hide the room it describes.
     const low = this.small && foc ? this.sh.offsetHeight + 12 : 0, k0 = Math.min((w * 0.94) / ew, (h - 90 - (this.pad || 0) - low) / (eh + (foc ? 0 : goal.top))) * (foc ? (foc.tall ? 0.95 : 0.72) : 1);
-    const ox = this.ease("ox", (b.x0 + b.x1) / 2, 600), oy = this.ease("oy", (b.y0 + b.y1) / 2, 600), k = (M2 ? k0 : this.ease("k", k0, 600)) * this.zoom; if (M2) this.e.set("k", { v: k0, to: k0 });
-    const cx = w / 2, cy = h / 2 + 20 + (this.pad || 0) / 2 - this.ease("low", low / 2, 600), view = [-s, c], right = [c, s];
+    // Another room or floor starts from its own centre again.
+    const place0 = `${this.focus}|${this.shut || this.stack || this.levelIx}`; if (this._at !== place0) { if (this._at !== undefined) this._center(false); this._at = place0; }
+    const ox = this.ease("ox", (b.x0 + b.x1) / 2, 600) + this.pan[0], oy = this.ease("oy", (b.y0 + b.y1) / 2, 600) + this.pan[1], k = (M2 ? k0 : this.ease("k", k0, 600)) * this.zoom; if (M2) this.e.set("k", { v: k0, to: k0 });
+    const cx = w / 2, cy = h / 2 + 20 + (this.pad || 0) / 2 - this.ease("low", low / 2, 600), view = [-s, c], right = [c, s]; this._cam = { k, c, s, sp, cx, cy, max: Math.hypot(bw, bh) / 2 + goal.top / 2 / sp };
+    const off0 = this.pan[0] || this.pan[1] || this.zoom !== 1 ? "" : "none"; if (this.homeEl.style.display !== off0) { this.homeEl.style.display = off0; this._fitKey = null; this._fit(); }
     // Looking at a room lifts the floors above it out of the way.
-    if (foc) this._fi = foc.fl.i; const mid = lerp(off.top / 2, off[Math.min(this._fi || 0, N - 1)], this.ease("mid", foc ? 1 : 0, 600));
+    if (foc) this._fi = foc.fl.i; const mid0 = lerp(off.top / 2, off[Math.min(this._fi || 0, N - 1)], this.ease("mid", foc ? 1 : 0, 600)), mid = !foc && off[this._floorAt] != null ? off[this._floorAt] : mid0; Object.assign(this._cam, { ox, oy, mid, mid0 });
     for (const f of FL) {
       const up = this.ease(`up${f.i}`, foc && f.i > foc.fl.i ? 1 : 0, 600), dy = (f.dy = (mid - off[f.i]) * k - up * h * 1.6); f.gone = up === 1; f.up = up;
       f.P = (x, y, z) => { const X = x - ox, Y = y - oy; return [cx + (X * c + Y * s) * k, cy + dy + ((Y * c - X * s) * sp - z * cp) * k]; };
