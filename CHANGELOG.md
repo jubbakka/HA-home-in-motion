@@ -1,5 +1,21 @@
 # Notes de version / Release notes
 
+## 0.7.9
+
+- Les objets qui se touchent ou mordent sur un mur, une fenêtre ou un autre meuble ne se coupent plus, même les plus fins et ceux en plusieurs morceaux.
+- Bureau assis-debout : un nouveau modèle de bureau, en position assise ou debout. Avec son appareil Home Assistant, il monte et descend en vrai, et l'écran posé dessus suit.
+- Canapé d'angle : des accoudoirs ferment les bouts libres. Une case permet de les enlever.
+- L'évier et le lavabo ont un robinet.
+- Pas besoin de redémarrer Home Assistant si tu as déjà la 0.7.3 : recharge l'intégration, puis la page.
+
+**English**
+
+- Objects that touch or reach into a wall, a window or another piece of furniture are no longer cut, even thin ones and those made of several pieces.
+- Sit-stand desk: a new desk model, sitting or standing. With its Home Assistant device it rises and lowers for real, and the screen on it follows.
+- Corner sofa: armrests close the free ends. A tick box removes them.
+- The sink and the washbasin have a tap.
+- No need to restart Home Assistant if you already have 0.7.3: reload the integration, then the page.
+
 ## 0.7.8
 
 - Tu peux masquer les poutres d'une pièce au plafond cathédrale : touche la pièce sur le plan, puis décoche « Poutres apparentes ». Les murs hauts restent.

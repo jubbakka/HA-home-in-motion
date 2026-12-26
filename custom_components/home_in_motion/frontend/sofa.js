@@ -17,9 +17,13 @@ export function sofaBlocks(o) {
 }
 export function sofaParts(o) {
   const { two, seat, ret, ret2, len2 } = sofaDims(o), w = o.w / 2, d = o.d / 2, c = o.rgb || CLOTH, l = c.map((n) => n * 1.05), chaise = o.style === "chaise", m = -d + seat, s0 = -w + (chaise ? ARM : BACK);
-  const out = [B(-w, -d, w, -d + BACK, 0, 760, c), chaise ? B(-w, -d + BACK, s0, m, 0, 580, c) : B(-w, -d + BACK, s0, d, 0, 760, c), B(s0, -d + BACK, two ? w - BACK : chaise ? w - ARM : w, m, 0, 420, l), B(chaise ? -w : s0, m, -w + ret, d, 0, 420, l)];
-  if (chaise) out.push(B(w - ARM, -d + BACK, w, m, 0, 580, c));
-  if (two) out.push(B(w - BACK, -d + BACK, w, -d + len2, 0, 760, c), B(w - ret2, m, w - BACK, -d + len2, 0, 420, l));
+  // Armrests close the free ends, where there is room for them.
+  const arms = o.arms !== false, end = (len) => (arms && !chaise && len - seat >= ARM * 2 ? ARM : 0), e1 = end(o.d), e2 = two ? end(len2) : 0, right = two ? w - BACK : arms ? w - ARM : w, left = chaise && !arms ? -w : s0;
+  const out = [B(-w, -d, w, -d + BACK, 0, 760, c), chaise ? B(-w, -d + BACK, left, m, 0, 580, c) : B(-w, -d + BACK, s0, d, 0, 760, c), B(left, -d + BACK, right, m, 0, 420, l), B(chaise ? -w : s0, m, -w + ret, d - e1, 0, 420, l)];
+  if (e1) out.push(B(s0, d - e1, -w + ret, d, 0, 580, c));
+  if (!two && arms) out.push(B(right, -d + BACK, w, m, 0, 580, c));
+  if (two) out.push(B(w - BACK, -d + BACK, w, -d + len2, 0, 760, c), B(w - ret2, m, w - BACK, -d + len2 - e2, 0, 420, l));
+  if (e2) out.push(B(w - ret2, -d + len2 - e2, w - BACK, -d + len2, 0, 580, c));
   return out.filter((p) => p.q[2][1] - p.q[0][1] > 1 && p.q[1][0] - p.q[0][0] > 1).map(side(o));
 }
 /** Points one can drag on the plan, and what they change. */

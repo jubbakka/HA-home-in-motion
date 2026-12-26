@@ -43,6 +43,12 @@ function screen(x, ctx, u0, u1, v, z0, z1, hue = 222) {
   gr.addColorStop(0, h(0)); gr.addColorStop(0.5, h(2.2)); gr.addColorStop(1, h(4.1));
   shape(x, q); x.fillStyle = gr; x.shadowColor = h(0); x.shadowBlur = 22 * ctx.on; x.fill(); x.shadowBlur = 0;
 }
+/** A tap at the back of a basin: `v0` its foot, `v1` where the water falls, `h` its height above `z`. */
+function faucet(x, c, z, v0, v1, h) {
+  const at = [[v0, 0], [v0, h * 0.72], [v0 + (v1 - v0) * 0.12, h * 0.93], [v0 + (v1 - v0) * 0.45, h], [v0 + (v1 - v0) * 0.85, h * 0.93], [v1, h * 0.7]].map(([v, q]) => c.pt(0, v, z + q)), l = METAL.map((n) => n * c.v);
+  x.lineCap = x.lineJoin = "round";
+  for (const [w, m] of [[44, 0.5], [26, 1.15]]) { x.strokeStyle = rgba(l.map((n) => Math.min(255, Math.round(n * m))), 1); x.lineWidth = Math.max(m < 1 ? 2 : 1.2, w * c.k); x.beginPath(); at.forEach((p, i) => (i ? x.lineTo(...p) : x.moveTo(...p))); x.stroke(); x.beginPath(); x.moveTo(...c.pt(105, v0, z)); x.lineTo(...c.pt(105, v0, z + 55)); x.stroke(); }
+}
 /** Musical notes that rise from a speaker. */
 function notes(x, c, z) {
   for (let i = 0; i < 3; i++) { const f = (c.t * 0.35 + i / 3) % 1, p = c.pt(Math.sin(f * 6 + i * 2) * 160, 0, z + 60 + f * 700); x.globalAlpha = c.on * Math.sin(f * Math.PI); x.fillStyle = "#dfe8ff"; x.font = `${Math.max(9, 190 * c.k)}px sans-serif`; x.fillText(i % 2 ? "♪" : "♫", p[0], p[1]); }
@@ -51,4 +57,4 @@ function notes(x, c, z) {
 const N = (fr, en) => ({ fr, en });
 const E = (k, dom, dc) => ({ k, dom, dc });
 
-export { WOOD, WOOD_L, CLOTH, WHITE, DARK, METAL, GREEN, GREY, POT, B, C, legs, clampU, TAU, lerp, rgba, blob, steam, ring, waves, shape, screen, notes, N, E };
+export { WOOD, WOOD_L, CLOTH, WHITE, DARK, METAL, GREEN, GREY, POT, B, C, legs, clampU, TAU, lerp, rgba, blob, steam, ring, waves, shape, screen, notes, faucet, N, E };
