@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from homeassistant.components import frontend, panel_custom
@@ -9,7 +10,6 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
-from homeassistant.loader import async_get_integration
 
 from . import websocket
 from .const import (
@@ -23,13 +23,20 @@ from .const import (
 from .sky import Sky
 
 STATIC_KEY = f"{DOMAIN}_static"
+HERE = Path(__file__).parent
+
+
+def _version_on_disk() -> str:
+    """Return the version of the installed files, which an update may have replaced since startup."""
+    return json.loads((HERE / "manifest.json").read_text("utf-8"))["version"]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Load the plan, then serve the panel and the dashboard card."""
-    integration = await async_get_integration(hass, DOMAIN)
-    # The version is part of the path, so browsers never keep an old copy.
-    base = f"{STATIC_URL}/{integration.version}"
+    # The version is part of the path, so browsers never keep an old copy. Read from
+    # disk each time: reloading the integration is enough to serve an updated frontend.
+    version = await hass.async_add_executor_job(_version_on_disk)
+    base = f"{STATIC_URL}/{version}"
     module_url = f"{base}/home-in-motion.js"
 
     plans: Store = Store(hass, STORAGE_VERSION, STORAGE_PLAN)
@@ -42,16 +49,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "sky": Sky(hass),
     }
 
-    if not hass.data.get(STATIC_KEY):
-        await hass.http.async_register_static_paths(
-            [
-                StaticPathConfig(
-                    base, str(Path(__file__).parent / "frontend"), cache_headers=True
-                )
-            ]
-        )
+    # Paths and commands cannot be removed: add each one only once, whatever the reloads.
+    if STATIC_KEY not in hass.data:
         websocket.async_register(hass)
-        hass.data[STATIC_KEY] = True
+        hass.data[STATIC_KEY] = set()
+    if base not in hass.data[STATIC_KEY]:
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(base, str(HERE / "frontend"), cache_headers=True)]
+        )
+        hass.data[STATIC_KEY].add(base)
 
     # Makes custom:home-in-motion-card available on every dashboard.
     frontend.add_extra_js_url(hass, module_url)

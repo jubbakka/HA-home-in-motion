@@ -1,5 +1,15 @@
 # Notes de version / Release notes
 
+## 0.7.3
+
+- Fini le redémarrage à chaque mise à jour : télécharge la nouvelle version, puis va dans Paramètres → Appareils et services → Home in Motion → ⋮ → Recharger, et recharge la page.
+- Il faut encore redémarrer une fois pour installer cette version. Ensuite, les notes préciseront quand un redémarrage est nécessaire.
+
+**English**
+
+- No more restart for every update: download the new version, then go to Settings → Devices & services → Home in Motion → ⋮ → Reload, and refresh the page.
+- This version itself still needs one restart. After that, the notes will say when a restart is needed.
+
 ## 0.7.2
 
 - Deux pièces collées peuvent se détacher : touche une pièce sur le plan et coche « Détachée des pièces voisines ». Ses coins et ses murs bougent alors sans entraîner les pièces d'à côté.
