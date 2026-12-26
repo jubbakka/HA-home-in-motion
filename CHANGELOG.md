@@ -1,5 +1,19 @@
 # Notes de version / Release notes
 
+## 0.7.13
+
+- Plancher chauffant : touche une pièce dans l'éditeur, coche « Plancher chauffant » et choisis son thermostat ou sa vanne. Quand ça chauffe, les tuyaux s'illuminent sous le sol et l'eau y circule. Si ton installation rafraîchit l'été, ils passent au bleu.
+- Un seul thermostat pour plusieurs pièces : choisis le même dans chacune.
+- En touchant la pièce dans la vue 3D, tu vois si le sol chauffe et la température demandée.
+- Pas besoin de redémarrer Home Assistant si tu as déjà la 0.7.3 : recharge l'intégration, puis la page.
+
+**English**
+
+- Underfloor heating: tap a room in the editor, tick "Underfloor heating" and pick its thermostat or valve. While it heats, the pipes light up under the floor and water flows through them. If your system cools in summer, they turn blue.
+- One thermostat for several rooms: pick the same one in each.
+- Tap the room in the 3D view to see whether the floor is heating, and the temperature asked for.
+- No need to restart Home Assistant if you already have 0.7.3: reload the integration, then the page.
+
 ## 0.7.12
 
 - Nouvelle catégorie « Musique » dans la liste des objets, avec beaucoup d'instruments :

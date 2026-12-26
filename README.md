@@ -35,6 +35,8 @@ Ouvre **Home in Motion** dans le menu et choisis un départ :
 
 Ensuite, touche un mur pour poser une porte ou une fenêtre, et ajoute des objets. Si une pièce est reliée à une **zone** de Home Assistant, un bouton pose ses appareils pour toi.
 
+**Plancher chauffant** : touche la pièce, coche la case et choisis son thermostat ou sa vanne. Les tuyaux s'illuminent sous le sol quand ça chauffe.
+
 Deux pièces collées partagent leurs coins et leurs murs. Pour en bouger une seule, touche-la et coche **Détachée des pièces voisines**.
 
 Pour modifier un objet, **appuie longtemps dessus** dans la vue 3D (clic droit sur ordinateur), ou touche le crayon : tu changes son type, sa taille, son appareil, et tu le glisses pour le déplacer, en 3D comme à plat. Une suspension se règle en long ou en rond, avec le nombre de suspentes, de luminaires et l’abat-jour (cône, globe, dôme, tube).
@@ -86,7 +88,7 @@ You draw the plan with a mouse or a finger, no YAML needed. It's stored in your 
 
 **Install** (Home Assistant 2025.1+): in HACS add `https://github.com/jubbakka/HA-home-in-motion` as a custom repository of type *Integration*, download it, restart, then add the **Home in Motion** integration. Without HACS, unzip `home_in_motion.zip` from the [releases](https://github.com/jubbakka/HA-home-in-motion/releases) into `custom_components/home_in_motion`.
 
-**Draw your plan** from the sidebar: trace over a picture, draw by hand, or import the rooms of your vacuum's map. Set the compass bearing of the top of the plan in Settings so the sun is right. Rooms stuck together share their corners and walls: to move one alone, tap it and tick *Detached from its neighbours*. In 3D, drag to turn, hold the wheel button (or Shift) and drag to move around, scroll to zoom where the pointer is; on a touch screen, use two fingers. To edit an object, long-press it in the 3D view (right-click on a computer) or tap the pencil: change its type, size and device, and drag it around, in 3D or on the flat plan. Pendants come in a line or in a circle, with several shades.
+**Draw your plan** from the sidebar: trace over a picture, draw by hand, or import the rooms of your vacuum's map. Set the compass bearing of the top of the plan in Settings so the sun is right. Rooms stuck together share their corners and walls: to move one alone, tap it and tick *Detached from its neighbours*. For underfloor heating, tick the box on the room and pick its thermostat or valve: the pipes light up while it heats. In 3D, drag to turn, hold the wheel button (or Shift) and drag to move around, scroll to zoom where the pointer is; on a touch screen, use two fingers. To edit an object, long-press it in the 3D view (right-click on a computer) or tap the pencil: change its type, size and device, and drag it around, in 3D or on the flat plan. Pendants come in a line or in a circle, with several shades.
 
 **Several floors:** add them in Settings, above or below. The next floor shows as dashes to trace over, and a staircase opens its own stairwell in the floor above. Tick *Open stairs* to see through the steps. For a cathedral living room, tick *Cathedral ceiling* on the room (untick *Exposed beams* to hide the timber frame), then draw a room above it and tick *Open to the floor below*. In 3D, *All* stacks every floor; tap a room to get closer, or a floor's name to see it alone.
 
