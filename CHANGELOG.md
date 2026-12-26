@@ -1,5 +1,21 @@
 # Notes de version / Release notes
 
+## 0.7.10
+
+- Déplace-toi dans le plan en 3D : garde le clic molette enfoncé et glisse. Maj + glisser marche aussi, et deux doigts sur un écran tactile.
+- La vue tourne maintenant autour de ce qui est au milieu de l'écran, et la molette zoome là où se trouve la souris.
+- Un bouton « Recentrer la vue » apparaît dès que tu as bougé ou zoomé.
+- L'intégration déclare sa catégorie, comme Home Assistant le demande maintenant : l'avertissement « no categories » disparaît.
+- Pas besoin de redémarrer Home Assistant si tu as déjà la 0.7.3 : recharge l'intégration, puis la page.
+
+**English**
+
+- Move around the plan in 3D: hold the wheel button and drag. Shift + drag works too, and two fingers on a touch screen.
+- The view now turns around what is in the middle of the screen, and the wheel zooms where the pointer is.
+- A "Recentre the view" button appears as soon as you have moved or zoomed.
+- The integration declares its category, as Home Assistant now asks: the "no categories" warning goes away.
+- No need to restart Home Assistant if you already have 0.7.3: reload the integration, then the page.
+
 ## 0.7.9
 
 - Les objets qui se touchent ou mordent sur un mur, une fenêtre ou un autre meuble ne se coupent plus, même les plus fins et ceux en plusieurs morceaux.
