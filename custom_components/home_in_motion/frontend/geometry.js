@@ -219,6 +219,18 @@ export function behind(A, B, view) {
   return best;
 }
 
+/** Same for shapes that cut into each other, like a sofa pushed a little into a wall: they are ordered as if the shallowest overlap was undone. */
+export function behindOverlap(A, B, view) {
+  let best = 0, least = Infinity;
+  for (const P of [A.p, B.p]) for (let i = 0; i < P.length; i++) {
+    const a = P[i], b = P[(i + 1) % P.length], l = dist(a, b); if (l < 1) continue;
+    const nx = (b[1] - a[1]) / l, ny = (a[0] - b[0]) / l, span = (S) => { const d = S.p.map((q) => q[0] * nx + q[1] * ny); return [Math.min(...d), Math.max(...d)]; };
+    const [a0, a1] = span(A), [b0, b1] = span(B), before = a1 - b0, after = b1 - a0, deep = Math.min(before, after);
+    if (deep < least - 1) { least = deep; best = (before < after ? 1 : -1) * (nx * view[0] + ny * view[1]); }
+  }
+  return best;
+}
+
 /** Painter's order: far to near, exact wherever shapes do not overlap. */
 export function paintOrder(list, view, right) {
   const n = list.length, out = [], deg = new Int32Array(n), next = Array.from({ length: n }, () => []);
@@ -234,6 +246,7 @@ export function paintOrder(list, view, right) {
     const A = list[i], B = list[j];
     if (A._x1 <= B._x0 || B._x1 <= A._x0) continue;
     let f = behind(A, B, view);
+    if (Math.abs(f) < 1e-4 && (A.item || B.item) && A.item !== B.item) f = behindOverlap(A, B, view);
     if (Math.abs(f) < 1e-4) f = B._d - A._d;
     if (f > 0) { next[i].push(j); deg[j]++; } else { next[j].push(i); deg[i]++; }
   }

@@ -1,5 +1,15 @@
 # Notes de version / Release notes
 
+## 0.7.7
+
+- Un meuble placé un peu dans un mur, comme un canapé d'angle, n'est plus coupé en deux dans la vue 3D. Le mur reste entier lui aussi.
+- Pas besoin de redémarrer Home Assistant si tu as déjà la 0.7.3 : recharge l'intégration, puis la page.
+
+**English**
+
+- Furniture placed slightly inside a wall, such as a corner sofa, is no longer cut in half in the 3D view. The wall stays whole too.
+- No need to restart Home Assistant if you already have 0.7.3: reload the integration, then the page.
+
 ## 0.7.6
 
 - Les objets s'empilent : pose un serveur, un écran ou une plante sur un bureau, ou le sèche-linge sur le lave-linge, et il se place à la bonne hauteur. Si tu déplaces le meuble, ce qui est dessus le suit. Une case permet de garder l'objet au sol.
