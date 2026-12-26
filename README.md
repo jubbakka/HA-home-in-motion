@@ -88,7 +88,7 @@ You draw the plan with a mouse or a finger, no YAML needed. It's stored in your 
 
 **Draw your plan** from the sidebar: trace over a picture, draw by hand, or import the rooms of your vacuum's map. Set the compass bearing of the top of the plan in Settings so the sun is right. Rooms stuck together share their corners and walls: to move one alone, tap it and tick *Detached from its neighbours*. To edit an object, long-press it in the 3D view (right-click on a computer) or tap the pencil: change its type, size and device, and drag it around, in 3D or on the flat plan. Pendants come in a line or in a circle, with several shades.
 
-**Several floors:** add them in Settings, above or below. The next floor shows as dashes to trace over, and a staircase opens its own stairwell in the floor above. For a cathedral living room, tick *Cathedral ceiling* on the room, then draw a room above it and tick *Open to the floor below*. In 3D, *All* stacks every floor; tap a room to get closer, or a floor's name to see it alone.
+**Several floors:** add them in Settings, above or below. The next floor shows as dashes to trace over, and a staircase opens its own stairwell in the floor above. Tick *Open stairs* to see through the steps. For a cathedral living room, tick *Cathedral ceiling* on the room, then draw a room above it and tick *Open to the floor below*. In 3D, *All* stacks every floor; tap a room to get closer, or a floor's name to see it alone.
 
 **Dashboard card:** `type: custom:home-in-motion-card`, with optional `level` (one floor, by name or number, 0 being the lowest; every floor by default) and `height`.
 

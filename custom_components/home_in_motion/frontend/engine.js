@@ -1,6 +1,6 @@
 // The living model: draws a compiled plan on a canvas and keeps it moving.
 import { compile, frame, pictureOf, paintOrder, labelPoint, project, clamp, lerp, dist, bounds, inside } from "./geometry.js";
-import { CATALOG, STAIR_RISE, stairSteps, isActive, phaseOf, minutesOf } from "./items.js";
+import { CATALOG, STAIR_RISE, stairSteps, openStairs, isActive, phaseOf, minutesOf } from "./items.js";
 import { tr, nm, isFr } from "./i18n.js";
 import { roofOf, drawRoof, drawFlow } from "./roof.js";
 import { correct, realSky } from "./sky.js";
@@ -636,7 +636,9 @@ export class Scene {
       const shake = o.def.shake && o.v1 > 0 && !heat && !this.still ? o.def.shake * (o.ph === "spin" ? 24 : 8) * o.v1 : 0; o.jx = shake * Math.sin(T * 47); o.jy = shake * Math.cos(T * 39);
       const parts = o.def.parts({ ...o, on: o.v1, level: o.lvl }), z1 = parts.reduce((a, p) => Math.max(a, p.z1), 0), z0 = parts.reduce((a, p) => Math.min(a, p.z0), 9999), T0 = (q) => o.F(q[0] + o.jx, q[1] + o.jy);
       const list = parts.map((p) => ({ p: p.q.map(T0), top: p.top && p.top.map(T0), z0: p.z0, z1: p.z1, c: p.c, round: p.round }));
-      units.push({ p: o.foot, z0, z1, item: o, list });
+      // Things can stand under open stairs: each piece finds its own place in the drawing order.
+      if (openStairs(o)) for (const p of list) units.push({ p: p.p, z0: p.z0, z1: p.z1, item: o, list: [p] });
+      else units.push({ p: o.foot, z0, z1, item: o, list });
       if (o.shot && !heat) { const { d, w, z } = o.shot; units.push({ p: [[-w / 2, d - 10], [w / 2, d - 10], [w / 2, d + 10], [-w / 2, d + 10]].map((q) => o.F(...q)), z0: z, z1: z + w * 0.5625, at: o.src, grp: o.grp, draw: () => o.def.picture(g, ctxOf(o)) }); }
     }
     // From outside at night, windows show which rooms are lit.

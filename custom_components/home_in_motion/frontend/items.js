@@ -143,25 +143,40 @@ const pendantParts = (o) => {
 /** Position along the width of each lamp of a row. */
 export const lampRow = (o, def) => { const n = clampN(o.n || def); return Array.from({ length: n }, (_, i) => (n > 1 ? (i / (n - 1) - 0.5) * Math.max(0, o.w - 380) : 0)); };
 const clampN = (n) => Math.max(1, Math.min(12, Math.round(n)));
-/** Staircases: the steps from bottom to top, as { q: polygon, t: 0..1 height, out: edge one leaves by }. */
+/** Staircases: the steps from bottom to top, as { q: polygon, t: 0..1 height, out: edge one leaves by, side: edges that carry a stringer }. */
 export const STAIRS = { straight: N("Droit", "Straight"), quarter: N("Quart tournant", "Quarter turn"), half: N("Demi-tour", "Half turn"), spiral: N("Colimaçon", "Spiral") };
 export const STAIR_RISE = 1170;
 export const stairSize = (o) => ({ quarter: [2100, 2100], half: [1950, 2300], spiral: [1600, 1600] })[o.shape] || [950, 2800];
 export function stairSteps(o) {
   const [w0, d0] = stairSize(o), W = (o.w || w0) / 2, D = (o.d || d0) / 2, out = [], R = (u0, v0, u1, v1) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
   // `n` steps going up from v1 to v0, or from u0 to u1.
-  const up = (u0, u1, v1, v0, n) => { for (let i = 0; i < n; i++) out.push({ q: R(u0, lerp(v1, v0, (i + 1) / n), u1, lerp(v1, v0, i / n)), out: 0 }); };
+  const up = (u0, u1, v1, v0, n) => { for (let i = 0; i < n; i++) out.push({ q: R(u0, lerp(v1, v0, (i + 1) / n), u1, lerp(v1, v0, i / n)), out: 0, side: [1, 3] }); };
   if (o.shape === "quarter") {
-    const a = Math.min(950, W, D); up(-W, -W + a, D, -D + a, 4); out.push({ q: R(-W, -D, -W + a, -D + a) });
-    for (let i = 0; i < 4; i++) out.push({ q: R(lerp(-W + a, W, i / 4), -D, lerp(-W + a, W, (i + 1) / 4), -D + a), out: 1 });
+    const a = Math.min(950, W, D); up(-W, -W + a, D, -D + a, 4); out.push({ q: R(-W, -D, -W + a, -D + a), side: [0, 3] });
+    for (let i = 0; i < 4; i++) out.push({ q: R(lerp(-W + a, W, i / 4), -D, lerp(-W + a, W, (i + 1) / 4), -D + a), out: 1, side: [0, 2] });
   } else if (o.shape === "half") {
-    const a = Math.min(950, D); up(-W, 0, D, -D + a, 4); out.push({ q: R(-W, -D, W, -D + a) });
-    for (let i = 0; i < 4; i++) out.push({ q: R(0, lerp(-D + a, D, i / 4), W, lerp(-D + a, D, (i + 1) / 4)), out: 2 });
+    const a = Math.min(950, D); up(-W, 0, D, -D + a, 4); out.push({ q: R(-W, -D, W, -D + a), side: [0, 1, 3] });
+    for (let i = 0; i < 4; i++) out.push({ q: R(0, lerp(-D + a, D, i / 4), W, lerp(-D + a, D, (i + 1) / 4)), out: 2, side: [1, 3] });
   } else if (o.shape === "spiral") {
     const n = 12, at = (i, r) => { const a = 1.57 + (i / n) * 5.4; return [Math.cos(a) * W * r, Math.sin(a) * D * r]; };
     for (let i = 0; i < n; i++) out.push({ q: [at(i, 0.1), at(i, 1), at(i + 1, 1), at(i + 1, 0.1)], out: 2 });
   } else up(-W, W, D, -D, 9);
-  return out.map((p, i) => ({ q: o.flip ? p.q.map(([u, v]) => [-u, v]) : p.q, out: i === out.length - 1 ? p.out : -1, t: (i + 1) / out.length }));
+  return out.map((p, i) => ({ q: o.flip ? p.q.map(([u, v]) => [-u, v]) : p.q, out: i === out.length - 1 ? p.out : -1, side: p.side || [], t: (i + 1) / out.length }));
+}
+/** Stairs one can see through: a spiral always is, the others when `open` is set. */
+export const openStairs = (o) => o.type === "stairs" && !!o.open && o.shape !== "spiral";
+/** Thin treads on stepped stringers, with nothing in between. */
+function openStairParts(o, c) {
+  const steps = stairSteps(o), rise = STAIR_RISE / steps.length, dark = c.map((x) => Math.round(x * 0.72)), tread = 40, beam = 45;
+  return steps.flatMap(({ q, t, side }) => {
+    const z = t * STAIR_RISE - tread, mid = [(q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2];
+    return [{ q, z0: z, z1: z + tread, c }, ...side.map((j) => {
+      const a = q[j], b = q[(j + 1) % 4], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      let n = [(a[1] - b[1]) / l, (b[0] - a[0]) / l]; if ((mid[0] - a[0]) * n[0] + (mid[1] - a[1]) * n[1] < 0) n = [-n[0], -n[1]];
+      const inn = (p) => [p[0] + n[0] * beam, p[1] + n[1] * beam];
+      return { q: [a, b, inn(b), inn(a)], z0: Math.max(0, z - rise - 50), z1: z, c: dark };
+    })];
+  });
 }
 const LIGHTS = ["light", "switch", "input_boolean"];
 
@@ -315,7 +330,7 @@ export const CATALOG = {
   plant: { g: "furniture", i: "mdi:flower", s: [450, 450], n: N("Plante", "Plant"), dom: ["plant", "sensor", "binary_sensor"], parts: (o) => { const r = o.w / 2; return [C(0, 0, r * 0.55, 0, 280, POT, { r2: r * 0.7 }), C(0, 0, r * 0.45, 280, 520, GREEN, { r2: r, n: 9 }), C(0, 0, r, 520, 860, GREEN.map((n) => n * 1.12), { r2: r * 0.35, n: 9 })]; } },
   mirror: { g: "furniture", i: "mdi:mirror", s: [700, 60], n: N("Miroir", "Mirror"), dom: [], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 60, 1300, [170, 196, 214])] },
   piano: { g: "furniture", i: "mdi:piano", s: [1450, 600], n: N("Piano", "Piano"), dom: [], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, 0, 0, 1050, DARK), B(-o.w / 2, 0, o.w / 2, o.d / 2, 600, 700, WHITE)] },
-  stairs: { g: "furniture", i: "mdi:stairs", s: [950, 2800], n: N("Escalier", "Stairs"), dom: [], size: stairSize, parts: (o) => { const c = o.rgb || WOOD, spiral = o.shape === "spiral"; return [...stairSteps(o).map((p) => ({ q: p.q, z0: spiral ? p.t * STAIR_RISE - 70 : 0, z1: p.t * STAIR_RISE, c })), ...(spiral ? [C(0, 0, 60, 0, STAIR_RISE + 60, GREY, { n: 8 })] : [])]; } },
+  stairs: { g: "furniture", i: "mdi:stairs", s: [950, 2800], n: N("Escalier", "Stairs"), dom: [], size: stairSize, parts: (o) => { const c = o.rgb || WOOD, spiral = o.shape === "spiral"; if (openStairs(o)) return openStairParts(o, c); return [...stairSteps(o).map((p) => ({ q: p.q, z0: spiral ? p.t * STAIR_RISE - 70 : 0, z1: p.t * STAIR_RISE, c })), ...(spiral ? [C(0, 0, 60, 0, STAIR_RISE + 60, GREY, { n: 8 })] : [])]; } },
   pillar: { g: "furniture", i: "mdi:pillar", s: [300, 300], n: N("Poteau, gaine", "Pillar, shaft"), dom: [], parts: box(1050, [226, 222, 214]) },
 
   // Bathroom

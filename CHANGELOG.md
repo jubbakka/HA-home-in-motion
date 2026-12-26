@@ -1,5 +1,15 @@
 # Notes de version / Release notes
 
+## 0.7.4
+
+- L'escalier peut être creux : touche-le sur le plan et coche « Escalier creux, on voit à travers ». Il ne reste que les marches et leurs supports, et on voit ce qui se trouve dessous.
+- Le choix existe pour l'escalier droit, le quart tournant et le demi-tour. Le colimaçon est déjà ajouré.
+
+**English**
+
+- Stairs can be open: tap them on the plan and tick "Open stairs, you can see through". Only the steps and their supports remain, and you can see what is underneath.
+- This works for straight, quarter turn and half turn stairs. The spiral is already open.
+
 ## 0.7.2
 
 - Deux pièces collées peuvent se détacher : touche une pièce sur le plan et coche « Détachée des pièces voisines ». Ses coins et ses murs bougent alors sans entraîner les pièces d'à côté.
