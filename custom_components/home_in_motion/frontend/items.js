@@ -1,7 +1,7 @@
 // Catalogue: every object, its 3D shape and what it does when it is active.
 // Shapes use a local frame: u across the width, v towards the front, z up.
 
-import { WOOD, WOOD_L, CLOTH, WHITE, DARK, METAL, GREEN, GREY, POT, B, C, legs, clampU, TAU, lerp, rgba, blob, steam, ring, waves, shape, screen, notes, N, E } from "./kit.js";
+import { WOOD, WOOD_L, CLOTH, WHITE, DARK, METAL, GREEN, GREY, POT, B, C, legs, clampU, TAU, lerp, rgba, blob, steam, ring, waves, shape, screen, notes, faucet, N, E } from "./kit.js";
 import { MORE } from "./more.js";
 import { SOFAS, sofaSize, sofaParts, sofaBlocks, sofaGrips } from "./sofa.js";
 
@@ -267,7 +267,7 @@ export const CATALOG = {
   fridge: { g: "home", i: "mdi:fridge", s: [650, 680], n: N("Réfrigérateur", "Fridge"), dom: ["binary_sensor", "sensor", "climate"], parts: box(1500, METAL), fx: (x, c) => { if (c.on > 0.02) blob(x, c, 0, c.item.d / 2, 800, 900, [190, 225, 255], 0.75 * c.on); } },
   counter: { g: "kitchen", i: "mdi:countertop", s: [1800, 600], n: N("Plan de travail", "Kitchen counter"), dom: [], parts: (o) => [...cabinet(860)({ ...o, rgb: o.rgb || WHITE }), B(-o.w / 2 - 10, -o.d / 2, o.w / 2 + 10, o.d / 2 + 15, 860, 900, [206, 198, 186])], fx: doorLines(860) },
   island: { g: "kitchen", i: "mdi:table-furniture", s: [2000, 900], n: N("Îlot", "Kitchen island"), dom: [], parts: (o) => [B(-o.w / 2 + 40, -o.d / 2 + 40, o.w / 2 - 40, o.d / 2 - 40, 0, 860, o.rgb || WHITE), B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 860, 900, WOOD)] },
-  sink: { g: "kitchen", i: "mdi:countertop-outline", s: [800, 600], n: N("Évier", "Sink"), dom: [], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 0, 890, o.rgb || WHITE)], fx: (x, c) => { const w = c.item.w * 0.36, d = c.item.d * 0.3; shape(x, [c.pt(-w, -d, 892), c.pt(w, -d, 892), c.pt(w, d, 892), c.pt(-w, d, 892)]); x.fillStyle = "rgba(120,132,148,.9)"; x.fill(); } },
+  sink: { g: "kitchen", i: "mdi:countertop-outline", s: [800, 600], n: N("Évier", "Sink"), dom: [], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 0, 890, o.rgb || WHITE)], fx: (x, c) => { const w = c.item.w * 0.36, d = c.item.d * 0.3; shape(x, [c.pt(-w, -d, 892), c.pt(w, -d, 892), c.pt(w, d, 892), c.pt(-w, d, 892)]); x.fillStyle = "rgba(120,132,148,.9)"; x.fill(); faucet(x, c, 890, -c.item.d / 2 + 50, c.item.d * 0.04, 330); } },
 
   // Climate and air
   humidifier: { g: "climate", i: "mdi:air-humidifier", s: [270, 270], n: N("Humidificateur", "Humidifier"), dom: ["humidifier", "switch", "fan"], parts: (o) => [C(0, 0, o.w / 2, 0, o.h || 600, WHITE)], fx: (x, c) => { if (c.on > 0.02) steam(x, c, (c.item.h || 600) + 20); } },
@@ -340,7 +340,12 @@ export const CATALOG = {
   coffee_table: { g: "furniture", i: "mdi:table-furniture", s: [1000, 600], n: N("Table basse", "Coffee table"), dom: [], parts: (o) => [...legs(o.w, o.d, 340, WOOD.map((n) => n * 0.8)), B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 340, 390, o.rgb || WOOD)] },
   chair: { g: "furniture", i: "mdi:chair-rolling", s: [430, 450], n: N("Chaise", "Chair"), dom: [], parts: (o) => { const c = o.rgb || CLOTH; return [...legs(o.w, o.d, 430, WOOD, 30), B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 430, 480, c), B(-o.w / 2, -o.d / 2, o.w / 2, -o.d / 2 + 45, 480, 880, c)]; } },
   office_chair: { g: "furniture", i: "mdi:chair-rolling", s: [560, 560], n: N("Chaise de bureau", "Office chair"), dom: [], parts: (o) => [C(0, 0, o.w * 0.42, 0, 60, DARK, { n: 5 }), C(0, 0, 35, 60, 420, GREY, { n: 6 }), B(-o.w * 0.42, -o.d * 0.4, o.w * 0.42, o.d * 0.42, 420, 500, o.rgb || DARK), B(-o.w * 0.38, -o.d * 0.48, o.w * 0.38, -o.d * 0.36, 540, 1050, o.rgb || DARK)] },
-  desk: { g: "furniture", i: "mdi:desk", s: [1400, 750], n: N("Bureau", "Desk"), dom: ["number", "cover", "sensor"], parts: (o) => { const h = o.level || 720; return [B(-o.w / 2 + 60, -60, -o.w / 2 + 130, 60, 0, h - 40, DARK), B(o.w / 2 - 130, -60, o.w / 2 - 60, 60, 0, h - 40, DARK), B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, h - 40, h, o.rgb || WOOD)]; } },
+  desk: { g: "furniture", i: "mdi:desk", s: [1400, 750], styles: { fixed: N("Fixe", "Fixed"), up: N("Assis-debout", "Sit-stand") }, n: N("Bureau", "Desk"), dom: ["number", "cover", "sensor"], parts: (o) => {
+    const h = o.level || o.h || 720, w = o.w / 2, d = o.d / 2, top = B(-w, -d, w, d, h - 40, h, o.rgb || WOOD); if (o.style !== "up") return [B(-w + 60, -60, -w + 130, 60, 0, h - 40, DARK), B(w - 130, -60, w - 60, 60, 0, h - 40, DARK), top];
+    // Feet, two telescopic columns, and the keypad under the front edge.
+    const mid = Math.min(h - 80, 560), light = DARK.map((n) => n * 1.7);
+    return [...[-1, 1].flatMap((a) => { const u = a * (w - 190); return [B(u - 40, -d + 60, u + 40, d - 60, 0, 35, DARK), B(u - 45, -45, u + 45, 45, 35, mid, DARK), B(u - 30, -30, u + 30, 30, mid, h - 40, light)]; }), B(w - 330, d - 60, w - 210, d + 12, h - 62, h - 40, DARK), top];
+  } },
   cabinet: { g: "furniture", i: "mdi:wardrobe", s: [1800, 600], n: N("Armoire, dressing", "Wardrobe"), dom: [], parts: cabinet(1050), fx: doorLines(1050) },
   dresser: { g: "furniture", i: "mdi:dresser", s: [1200, 480], n: N("Commode", "Dresser"), dom: [], parts: cabinet(800), fx: doorLines(800) },
   sideboard: { g: "furniture", i: "mdi:dresser-outline", s: [1600, 430], n: N("Meuble bas, meuble TV", "Sideboard, TV unit"), dom: [], parts: box(430, WOOD) },
@@ -356,7 +361,7 @@ export const CATALOG = {
   toilet: { g: "bath", i: "mdi:toilet", s: [400, 660], n: N("Toilettes", "Toilet"), dom: [], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, -o.d / 2 + 190, 0, 780, WHITE), C(0, 90, o.w * 0.46, 0, 400, WHITE)] },
   shower: { g: "bath", i: "mdi:shower-head", s: [900, 900], n: N("Douche", "Shower"), dom: ["binary_sensor", "switch"], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 0, 60, WHITE), C(0, -o.d / 2 + 60, 18, 60, 1250, METAL, { n: 6 })], fx: (x, c) => { const { w, d } = c.item; if (c.on > 0.02) for (let i = 0; i < 16; i++) { const f = (c.t * 1.6 + i / 16) % 1, a = i * 2.4, r = 40 + f * 170; blob(x, c, Math.cos(a) * r, Math.sin(a) * r * 0.8, 1200 - f * 1130, 36, [150, 210, 255], c.on); } for (const n of [[1, 0], [0, 1]]) { const q = n[0] ? [[w / 2, -d / 2], [w / 2, d / 2]] : [[w / 2, d / 2], [-w / 2, d / 2]]; shape(x, [c.pt(...q[0], 60), c.pt(...q[1], 60), c.pt(...q[1], 1300), c.pt(...q[0], 1300)]); x.fillStyle = "rgba(170,215,240,.2)"; x.fill(); x.strokeStyle = "rgba(225,240,250,.7)"; x.lineWidth = Math.max(1, 14 * c.k); x.stroke(); } } },
   bathtub: { g: "bath", i: "mdi:bathtub", s: [1700, 750], n: N("Baignoire", "Bathtub"), dom: ["binary_sensor", "switch", "sensor"], parts: box(560, WHITE), fx: (x, c) => { const w = c.item.w / 2 - 80, d = c.item.d / 2 - 80; shape(x, [c.pt(-w, -d, 562), c.pt(w, -d, 562), c.pt(w, d, 562), c.pt(-w, d, 562)]); x.fillStyle = c.on > 0.02 ? "rgba(110,185,230,.95)" : "rgba(196,204,212,.95)"; x.fill(); if (c.on > 0.02) steam(x, c, 580, [240, 248, 255], 0, 0, 6, 500); } },
-  washbasin: { g: "bath", i: "mdi:faucet", s: [700, 470], n: N("Lavabo", "Washbasin"), dom: [], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 0, 820, o.rgb || WHITE)], fx: (x, c) => { shape(x, Array.from({ length: 20 }, (_, i) => c.pt(Math.cos((i / 20) * TAU) * c.item.w * 0.3, Math.sin((i / 20) * TAU) * c.item.d * 0.32, 823))); x.fillStyle = "rgba(170,182,196,.95)"; x.fill(); } },
+  washbasin: { g: "bath", i: "mdi:faucet", s: [700, 470], n: N("Lavabo", "Washbasin"), dom: [], parts: (o) => [B(-o.w / 2, -o.d / 2, o.w / 2, o.d / 2, 0, 820, o.rgb || WHITE)], fx: (x, c) => { shape(x, Array.from({ length: 20 }, (_, i) => c.pt(Math.cos((i / 20) * TAU) * c.item.w * 0.3, Math.sin((i / 20) * TAU) * c.item.d * 0.32, 823))); x.fillStyle = "rgba(170,182,196,.95)"; x.fill(); faucet(x, c, 820, -c.item.d / 2 + 45, c.item.d * 0.04, 210); } },
 };
 
 Object.assign(CATALOG, MORE);

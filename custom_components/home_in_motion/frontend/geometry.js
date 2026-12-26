@@ -219,16 +219,29 @@ export function behind(A, B, view) {
   return best;
 }
 
-/** Same for shapes that cut into each other, like a sofa pushed a little into a wall: they are ordered as if the shallowest overlap was undone. */
-export function behindOverlap(A, B, view) {
-  let best = 0, least = Infinity;
-  for (const P of [A.p, B.p]) for (let i = 0; i < P.length; i++) {
-    const a = P[i], b = P[(i + 1) % P.length], l = dist(a, b); if (l < 1) continue;
-    const nx = (b[1] - a[1]) / l, ny = (a[0] - b[0]) / l, span = (S) => { const d = S.p.map((q) => q[0] * nx + q[1] * ny); return [Math.min(...d), Math.max(...d)]; };
-    const [a0, a1] = span(A), [b0, b1] = span(B), before = a1 - b0, after = b1 - a0, deep = Math.min(before, after);
-    if (deep < least - 1) { least = deep; best = (before < after ? 1 : -1) * (nx * view[0] + ny * view[1]); }
+/** Same for outlines that cut into each other, like a sofa pushed a little into a cupboard: they are ordered as if the shallowest overlap was undone. */
+function behindOverlap(P, Q, view, most = Infinity, over = false) {
+  let best = 0, least = Infinity, half = 0;
+  for (const S of [P, Q]) for (let i = 0; i < S.length; i++) {
+    const a = S[i], b = S[(i + 1) % S.length], l = dist(a, b); if (l < 1) continue;
+    const nx = (b[1] - a[1]) / l, ny = (a[0] - b[0]) / l; let p0 = Infinity, p1 = -Infinity, q0 = Infinity, q1 = -Infinity;
+    for (const p of P) { const d = p[0] * nx + p[1] * ny; p0 = Math.min(p0, d); p1 = Math.max(p1, d); }
+    for (const p of Q) { const d = p[0] * nx + p[1] * ny; q0 = Math.min(q0, d); q1 = Math.max(q1, d); }
+    const before = p1 - q0, after = q1 - p0, deep = Math.min(before, after);
+    if (deep < least - 1) { least = deep; half = Math.min(p1 - p0, q1 - q0) / 2; best = (before < after ? 1 : -1) * (nx * view[0] + ny * view[1]); }
   }
-  return best;
+  return least > -60 && least < most && !(over && least >= half) ? best : 0; // `over`: one may stand on the other.
+}
+
+/** An object pushed into a wall or a window, by at most its thickness, stays whole on its own side. The first edge of `W` runs along it. */
+function besideWall(I, W, view) {
+  const a = W.p[0], b = W.p[1], l = dist(a, b); if (l < 1) return 0;
+  const nx = (b[1] - a[1]) / l, ny = (a[0] - b[0]) / l; let i0 = Infinity, i1 = -Infinity, w0 = Infinity, w1 = -Infinity;
+  for (const q of I.item.foot || I.p) { const d = q[0] * nx + q[1] * ny; i0 = Math.min(i0, d); i1 = Math.max(i1, d); }
+  for (const q of W.p) { const d = q[0] * nx + q[1] * ny; w0 = Math.min(w0, d); w1 = Math.max(w1, d); }
+  if (I.z0 > W.z1 - 1 && Math.abs(i0 + i1 - w0 - w1) < w1 - w0) return 0; // It stands on top of the wall.
+  const before = i1 - w0, after = w1 - i0, deep = Math.min(before, after);
+  return deep > -60 && deep < 170 ? (before < after ? 1 : -1) * (nx * view[0] + ny * view[1]) : 0;
 }
 
 /** Painter's order: far to near, exact wherever shapes do not overlap. */
@@ -245,8 +258,11 @@ export function paintOrder(list, view, right) {
   for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
     const A = list[i], B = list[j];
     if (A._x1 <= B._x0 || B._x1 <= A._x0) continue;
-    let f = behind(A, B, view);
-    if (Math.abs(f) < 1e-4 && (A.item || B.item) && A.item !== B.item) f = behindOverlap(A, B, view);
+    let f = A.item && !B.item ? besideWall(A, B, view) : B.item && !A.item ? -besideWall(B, A, view) : 0;
+    const two = A.item && B.item && A.item !== B.item, over = A.z1 <= B.z0 + 1 || B.z1 <= A.z0 + 1;
+    if (two && A.item.foot && B.item.foot) f = behindOverlap(A.item.foot, B.item.foot, view, 170, over);
+    if (Math.abs(f) < 1e-4) f = behind(A, B, view);
+    if (Math.abs(f) < 1e-4 && ((two && !over) || !A.item !== !B.item)) f = behindOverlap(A.p, B.p, view);
     if (Math.abs(f) < 1e-4) f = B._d - A._d;
     if (f > 0) { next[i].push(j); deg[j]++; } else { next[j].push(i); deg[i]++; }
   }
@@ -254,7 +270,11 @@ export function paintOrder(list, view, right) {
   while (left.size) {
     let pick = -1;
     for (const i of left) if (deg[i] <= 0 && (pick < 0 || list[i]._d < list[pick]._d)) pick = i;
-    if (pick < 0) for (const i of left) if (pick < 0 || list[i]._d < list[pick]._d) pick = i;
+    if (pick < 0) { // Shapes that go round in circles: only one of the circle may break its order, not a stranger.
+      const seen = []; let at = left.values().next().value;
+      while (!seen.includes(at)) { seen.push(at); const to = at; at = -1; for (const i of left) if (next[i].includes(to)) { at = i; break; } if (at < 0) break; }
+      for (const i of at < 0 ? seen : seen.slice(seen.indexOf(at))) if (pick < 0 || list[i]._d < list[pick]._d) pick = i;
+    }
     left.delete(pick); out.push(list[pick]);
     for (const j of next[pick]) deg[j]--;
   }
