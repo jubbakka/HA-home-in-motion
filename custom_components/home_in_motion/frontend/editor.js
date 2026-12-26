@@ -392,7 +392,7 @@ export class Editor {
     const n = this.text(tr("name"), r.name, (v) => (r.name = v)); if (/^(Pièce|Room) \d+$/.test(r.name) && !this.sm) setTimeout(() => n.select?.(), 60);
     this.choice(tr("floor"), r.floor || "wood", ["wood", "tiles", "carpet", "concrete", "deck", "grass"].map((k) => [k, tr(k)]), (v) => (r.floor = v));
     this.check(tr("outdoor"), r.outdoor, (v) => (r.outdoor = v)); if (r.outdoor) this.check(tr("covered"), r.covered, (v) => (r.covered = v));
-    if (!r.outdoor && !r.void) this.check(tr("tall"), r.tall, (v) => (r.tall = v || undefined)); if (!r.outdoor && !r.tall && this.levelIx) this.check(tr("voidRoom"), r.void, (v) => (r.void = v || undefined)); if (r.void) mk("p", "mu", this.in, tr("voidHelp"));
+    if (!r.outdoor && !r.void) this.check(tr("tall"), r.tall, (v) => { r.tall = v || undefined; this.inspect(true); }); if (r.tall && !r.outdoor && !r.void) this.check(tr("beams"), r.beams !== false, (v) => (r.beams = v ? undefined : false)); if (!r.outdoor && !r.tall && this.levelIx) this.check(tr("voidRoom"), r.void, (v) => (r.void = v || undefined)); if (r.void) mk("p", "mu", this.in, tr("voidHelp"));
     if (this.level.rooms.length > 1) { this.check(tr("freeRoom"), r.free, (v) => (r.free = v || undefined)); if (r.free) mk("p", "mu", this.in, tr("freeHelp")); }
     const A = Object.values(this.hass.areas || {}).sort((a, b) => a.name.localeCompare(b.name));
     if (A.length) { this.choice(tr("area"), r.area || "", [["", tr("none")], ...A.map((a) => [a.area_id, a.name])], (v) => { r.area = v || undefined; if (v) this._linkArea(r, A.find((a) => a.area_id === v)); }); if (r.area) this.button(tr("addArea"), () => this._fillArea(r), "p", "mdi:auto-fix"); }

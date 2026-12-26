@@ -687,7 +687,7 @@ export class Scene {
     }
     if (!heat) for (const o of items) if (o.shown && !o.def.parts && !o.def.flat && o.def.fx) { g.save(); o.def.fx(g, ctxOf(o)); g.restore(); }
 
-    if (cl < 0.99) for (const v of f.vaults) this._beams(v, P, { view, amb, cl, k });
+    if (cl < 0.99) for (const v of f.vaults) if (v.r.beams !== false) this._beams(v, P, { view, amb, cl, k });
 
     // Alarm: the room flashes
     for (const o of items) if (o.def.alarm && o.v1 > 0.01 && o.room) { floor(); g.beginPath(); path(o.room.poly); g.fillStyle = `rgba(${o.def.alarm.join()},${o.v1 * (0.3 + 0.25 * Math.sin(T * 6))})`; g.fill(); g.setTransform(dp, 0, 0, dp, 0, 0); this.busy = true; }
