@@ -6,6 +6,7 @@ import { tr, nm, isFr } from "./i18n.js";
 import { roofOf, drawRoof, drawFlow } from "./roof.js";
 import { correct, realSky } from "./sky.js";
 import { floorHeat, drawCoil } from "./heating.js";
+import { windOf, airPaths, drawAir } from "./air.js";
 
 const WALL = [226, 222, 214], RAIL = [120, 135, 150], THICK = 130, SLAB = 240, FULL = 2500, LINTEL = 2150;
 const FLOORS = { wood: "#b98d5e", tiles: "#8ea6b8", carpet: "#b9b2a6", concrete: "#a7a9ab", grass: "#7f9f6a", deck: "#8d7a62" };
@@ -84,7 +85,7 @@ export class Scene {
     root.append(style, this.el);
     this.sunEl = el("sn", this.el); this.wx = el("wx", this.el); this.cv = el("", this.el, "canvas"); this.g = this.cv.getContext("2d");
     this.lay = el("", this.el); this.hud = el("hud", this.el); this.lvEl = el("lv", this.el); this.ct = el("ct", this.el); this.sh = el("sh", this.el); this.lg = el("lg", this.el);
-    Object.assign(this, { yaw: null, pitch: 0.92, tilt: 0.92, zoom: 1, pan: [0, 0], focus: null, heat: null, spin: false, all: false, still: matchMedia("(prefers-reduced-motion:reduce)").matches, e: new Map(), trails: {}, levelIx: 0, stack: true, shut: false, roof: null, floors: [], edit: null, sel: null, selRoom: null, onHold: null, onLevel: null });
+    Object.assign(this, { yaw: null, pitch: 0.92, tilt: 0.92, zoom: 1, pan: [0, 0], focus: null, heat: null, air: false, spin: false, all: false, still: matchMedia("(prefers-reduced-motion:reduce)").matches, e: new Map(), trails: {}, levelIx: 0, stack: true, shut: false, roof: null, floors: [], edit: null, sel: null, selRoom: null, onHold: null, onLevel: null });
     this._controls(); this._pointer();
     this.ro = new ResizeObserver(() => { this._fit(); this.kick(); }); this.ro.observe(this.el);
     this.io = new IntersectionObserver((r) => { this.seen = r[r.length - 1].isIntersecting; if (this.seen) this.kick(); }); this.io.observe(this.el);
@@ -279,7 +280,7 @@ export class Scene {
       else if (o.def.hud && o.done) H.push([o.icon || o.def.i, `${o.name || nm(o.def.n)} : ${tr("done")}`, "y", o.entity]);
       if (o.eic) {
         const lamp = !!o.def.lamp, small = this.el.clientWidth < 600, near = this.focus && o.room?.id === this.focus;
-        const vis = o.shown && !this.heat && (this.edit || this.all || near || o.active || (lamp && !small && !this.stacked));
+        const vis = o.shown && !this.heat && (!this.air || o.def.alarm) && (this.edit || this.all || near || o.active || (lamp && !small && !this.stacked));
         o.eic.style.display = vis ? "" : "none"; o.eic.className = `o ic${o.active ? (o.def.alarm ? " al" : " on") : ""}${lamp ? " lamp" : ""}${un ? " of" : ""}`;
         o.eic.title = o.name || st?.attributes.friendly_name || nm(o.def.n);
       }
@@ -302,11 +303,25 @@ export class Scene {
     }
     const w = S(this.plan.weather), sk = w && SKY[this.cond()];
     if (sk) { const ws = w.attributes.wind_speed; H.unshift([`mdi:${sk[2]}`, sk[isFr() ? 0 : 1] + (ws >= 20 ? ` · ${tr("wind")} ${Math.round(ws)} ${w.attributes.wind_speed_unit || "km/h"}` : ""), "", this.plan.weather]); }
+    if (this.air) this._airNow(w, H);
     this.hud.textContent = "";
     for (const [ic, t, c, id] of H) { const b = el(c, this.hud, "button"); el("", b, "ha-icon").setAttribute("icon", ic); b.append(t); b.onclick = () => id && this._info(id); if (!id) b.style.cursor = "default"; }
     this.hud.style.right = (this.plan.levels.length > 1 || this.canShut) && this.el.clientWidth >= 600 ? "150px" : "";
     clearTimeout(this._fd); if (this.items.some((o) => (o.type === "feeder" || o.def.fresh) && o.active)) this._fd = setTimeout(() => !this.dead && this.update(), 20000);
     this.alarm = alarm; this._sheet(); this._legend(); this.kick();
+  }
+
+  /** Works out the path of the air again, only when an opening, a shutter or the wind has changed. */
+  _airNow(w, H) {
+    const wind = windOf(w), th = wind.from == null || !(wind.kmh > 1) ? null : (Math.round(wind.from / 5) * 5 - (this.plan.north || 0)) * (Math.PI / 180), dir = th == null ? null : [-Math.sin(th), Math.cos(th)];
+    const shut = (o) => { const s = this.S(o.cover), p = s?.attributes.current_position; return !s || s.state === "unavailable" ? 1 : p != null ? p / 100 : +(s.state !== "closed"); }; let best = null, still = null;
+    for (const f of this.floors) {
+      const key = `${th}|${f.m.openings.map((o) => o.st + (o.cover ? shut(o).toFixed(1) : "")).join()}`;
+      if (f.airKey !== key) { f.airKey = key; f.air = airPaths(f.m, dir, shut); }
+      f.airRate = clamp(((wind.kmh || 0) * f.air.push) / 14, 0.35, 2.2); if (f.air.ways[0] && (!best || f.air.push > best.push)) best = { ...f.air.ways[0], push: f.air.push }; still ||= f.air.still[0];
+    }
+    const at = (o) => o.inRoom?.name || o.name || tr(o.type), v = best && wind.kmh * best.push;
+    H.unshift(["mdi:weather-windy", best ? `${tr(v < 7 ? "airLow" : v < 20 ? "airMid" : "airHigh")} · ${at(best.from)} → ${at(best.to)}` : tr(still ? (dir ? "airOne" : "airNoWind") : "airNone"), best && v >= 7 ? "w" : "", this.plan.weather]);
   }
 
   _sheet() {
@@ -361,6 +376,7 @@ export class Scene {
     add("mdi:rotate-3d-variant", "spin", (b) => { this.spin = !this.spin; b.className = this.spin ? "on" : ""; this.kick(); });
     add("mdi:floor-plan", "top", (b) => { const t = this.pitch > 1.4; this._move = null; this.pitch = t ? this.tilt : 1.57; this.yaw = t ? null : 0; b.className = t ? "" : "on"; this.kick(); });
     add("mdi:thermometer", "heat", (b, i) => { this.heat = !this.heat ? "t" : this.heat === "t" ? "h" : null; b.className = this.heat ? "on" : ""; i.setAttribute("icon", this.heat === "h" ? "mdi:water-percent" : "mdi:thermometer"); this.update(); });
+    add("mdi:weather-windy", "air", (b) => { this.air = !this.air; b.className = this.air ? "on" : ""; this.update(); });
     add("mdi:eye-outline", "icons", (b) => { this.all = !this.all; b.className = this.all ? "on" : ""; this.update(); });
     const p = add(this.still ? "mdi:play" : "mdi:pause", "pause", (b, i) => { this.still = !this.still; b.className = this.still ? "on" : ""; i.setAttribute("icon", this.still ? "mdi:play" : "mdi:pause"); this.el.classList.toggle("still", this.still); this.kick(); });
     p.className = this.still ? "on" : ""; this.el.classList.toggle("still", this.still);
@@ -719,6 +735,8 @@ export class Scene {
     if (!heat) for (const o of items) if (o.shown && !o.def.parts && !o.def.flat && o.def.fx) { g.save(); o.def.fx(g, ctxOf(o)); g.restore(); }
 
     if (cl < 0.99) for (const v of f.vaults) if (v.r.beams !== false) this._beams(v, P, { view, amb, cl, k });
+
+    if (this.air && f.air && cl < 0.99 && (f.air.lines.length || f.air.still.length)) { this.busy = true; drawAir(g, f.air, { P, T, rate: f.airRate, z: H - 60, alpha: 1 - cl }); }
 
     // Alarm: the room flashes
     for (const o of items) if (o.def.alarm && o.v1 > 0.01 && o.room) { floor(); g.beginPath(); path(o.room.poly); g.fillStyle = `rgba(${o.def.alarm.join()},${o.v1 * (0.3 + 0.25 * Math.sin(T * 6))})`; g.fill(); g.setTransform(dp, 0, 0, dp, 0, 0); this.busy = true; }

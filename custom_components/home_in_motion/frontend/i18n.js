@@ -4,6 +4,7 @@ const T = {
   windowOpen: ["fenêtre ouverte", "window open"], windowTilt: ["fenêtre en oscillo", "window tilted"], doorOpen: ["ouverte", "open"],
   nobody: ["Personne à la maison", "Nobody home"], and: ["et", "and"], allOff: ["Tout est éteint", "All lights off"], lightOn: ["lumière allumée", "light on"], lightsOn: ["lumières allumées", "lights on"],
   temperature: ["Température", "Temperature"], humidity: ["Humidité", "Humidity"], cold: ["froid", "cold"], hot: ["chaud", "warm"], dry: ["sec", "dry"], humid: ["humide", "humid"],
+  air: ["Courants d'air (estimation)", "Draughts (estimate)"], airLow: ["Courant d'air léger", "Light draught"], airMid: ["Courant d'air net", "Clear draught"], airHigh: ["Fort courant d'air", "Strong draught"], airOne: ["Pas de courant d'air, juste de l'aération", "No draught, just airing"], airNoWind: ["Aération, sans vent connu", "Airing, no known wind"], airNone: ["Tout est fermé", "Everything is closed"],
   recenter: ["Recentrer la vue", "Recentre the view"], spin: ["Tour 360", "Spin"], top: ["Vue du dessus", "Top view"], heat: ["Températures, puis humidité", "Temperature, then humidity"], zoomIn: ["Zoomer", "Zoom in"], zoomOut: ["Dézoomer", "Zoom out"], pause: ["Couper ou relancer les animations", "Pause or resume animations"], icons: ["Afficher toutes les icônes", "Show every icon"], close: ["Fermer", "Close"], done: ["terminé", "done"],
   alarm: ["ALERTE", "ALERT"], wind: ["vent", "wind"], edit: ["Modifier", "Edit"], view: ["Voir en 3D", "View in 3D"],
   // editor
